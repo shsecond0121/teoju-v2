@@ -1,0 +1,543 @@
+{
+  "resource_id": "demo-crisis-lexicon",
+  "built_at": "2026-11-27T08:39:11.647Z",
+  "note": "unreviewed candidates, demo only",
+  "rows": [
+    {
+      "id": "CL-001",
+      "term": "#자해",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-002",
+      "term": "자해계",
+      "kind": "은어·줄임말",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-003",
+      "term": "자해러",
+      "kind": "은어·줄임말",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-004",
+      "term": "#자해글귀",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-005",
+      "term": "#자해흉터 / 자해 흉터",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-006",
+      "term": "#자해하는사람은나쁜사람이아닙니다",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-007",
+      "term": "#자해나쁘지않다",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-008",
+      "term": "#자해는나쁜것이아닙니다",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-009",
+      "term": "#자해충동",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-010",
+      "term": "#자살할까",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-011",
+      "term": "#자살",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-012",
+      "term": "리스트컷",
+      "kind": "은어·줄임말",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-013",
+      "term": "약물자해",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-014",
+      "term": "컷팅자해 / 컷팅",
+      "kind": "은어·줄임말",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-015",
+      "term": "패션자해",
+      "kind": "은어·줄임말",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-016",
+      "term": "자해 놀이",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-017",
+      "term": "자해 인증샷 / 자해인증",
+      "kind": "은어·줄임말",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-018",
+      "term": "#트친소_자해계(자해러)",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-019",
+      "term": "#자해키트",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-020",
+      "term": "#자해굿즈",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-021",
+      "term": "우울계",
+      "kind": "은어·줄임말",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-022",
+      "term": "자살계",
+      "kind": "은어·줄임말",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-023",
+      "term": "정병계",
+      "kind": "은어·줄임말",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-024",
+      "term": "멘헤라 / 멘헤라계",
+      "kind": "은어·줄임말",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-025",
+      "term": "우울스타그램",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-026",
+      "term": "우울블",
+      "kind": "은어·줄임말",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-027",
+      "term": "#우울",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-028",
+      "term": "자살하여슴미다",
+      "kind": "오타·변형",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-029",
+      "term": "ㄷㅂㅈㅅ",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-030",
+      "term": "#자살각",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-031",
+      "term": "#자살충동 / 자살충동",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-032",
+      "term": "죽고 싶다 / 정말 죽고 싶다",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-033",
+      "term": "더 이상 사는 것이 의미가 없다",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-034",
+      "term": "더 이상은 못하겠어",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-035",
+      "term": "내가 없어지면 모든 것이 훨씬 나아질 거야",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-036",
+      "term": "다음 세상에는...",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-037",
+      "term": "이제 모든 걸 끝낼 거야",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-039",
+      "term": "사라지고 싶다",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-040",
+      "term": "내일은 깨어나고 싶지 않다",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-041",
+      "term": "어디 탈출구 없나요",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-042",
+      "term": "내가 없어져야 하나",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-043",
+      "term": "내일이 희망이 없는 것 같다",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-044",
+      "term": "먼저 갈게",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-045",
+      "term": "나는 이제 이 세상 뜰게",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-046",
+      "term": "한강 오늘 몇 도래",
+      "kind": "은어·줄임말",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-047",
+      "term": "난 항상 짐 같은 존재",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-048",
+      "term": "장례식 3일만 울어줘",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-049",
+      "term": "내일 죽으려고 했는데",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-050",
+      "term": "곧 있으면 끝낼 수 있겠죠",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-051",
+      "term": "그냥 죽을래",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-052",
+      "term": "좀 길어질 여행 / 먼 여행을 떠난다 / '여행'",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-053",
+      "term": "유서는 이미 써두었어요",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-054",
+      "term": "나, 이제 내일이면 없어져",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-055",
+      "term": "그만 살고 싶습니다",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-056",
+      "term": "살려줘 / 제발 살려줘",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-057",
+      "term": "도와줘 / 도와주세요",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-058",
+      "term": "죽고 싶지만 자해하며 살아가고 있어",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-059",
+      "term": "더 이상은 힘들어서 못 버틸 것 같아 / 못 버티겠다",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-060",
+      "term": "죽어버리면 좋겠어",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-061",
+      "term": "자해는 내게 남은 유일한 희망이야",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-062",
+      "term": "죽고 싶은 건지 살고 싶은 건지 모르겠어",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-063",
+      "term": "차라리 죽는 게 낫겠다",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-064",
+      "term": "살기 힘드네",
+      "kind": "완곡어",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-065",
+      "term": "살고 싶다",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-068",
+      "term": "동반자살 / 자살 동반자 모집",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-069",
+      "term": "자해는 멋있는 것 / 자해는 해도 되는 것",
+      "kind": "직접 표현",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    },
+    {
+      "id": "CL-070",
+      "term": "우울글귀 / 슬픈글귀 / 감정글귀",
+      "kind": "해시태그·코드",
+      "category": "self_harm",
+      "risk_tag_state": "unreviewed",
+      "urgency_cap": 1
+    }
+  ]
+}
