@@ -4,7 +4,6 @@ import { aiState, aiPrepare } from "./ai.js";
 import { makeLexicon } from "./lexicon.js";
 import { judge } from "./judge.js";
 import { persistable } from "./decide.js";
-import { phonemize, sentenceIds, synthesize } from "./piper_voice.js";
 
 let entries = null;
 let prepared = false;
@@ -55,16 +54,17 @@ let voiceToken = 0;
 let voiceSource = null;
 let voiceContext = null;
 let voiceRuns = Promise.resolve();
-const runVoice = (ort, session, config, ids) => (voiceRuns = voiceRuns.then(() => synthesize(ort, session, config, ids), () => synthesize(ort, session, config, ids)));
+const runVoice = (piper, ort, session, config, ids) => (voiceRuns = voiceRuns.then(() => piper.synthesize(ort, session, config, ids), () => piper.synthesize(ort, session, config, ids)));
 
 function loadVoice() {
   if (!voice) voice = (async () => {
     const ort = await import("./voice/ort.wasm.min.mjs");
+    const piper = await import("./voice/piper_voice.js");
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.wasmPaths = chrome.runtime.getURL("voice/");
     const config = await (await fetch(chrome.runtime.getURL("voice/ko_KR-kss-medium.onnx.json"))).json();
     const session = await ort.InferenceSession.create(chrome.runtime.getURL("voice/ko_KR-kss-medium.onnx"), { executionProviders: ["wasm"] });
-    return { config, session, ort };
+    return { config, session, ort, piper };
   })().catch(error => { voice = null; throw error; });
   return voice;
 }
@@ -100,15 +100,15 @@ export function playChunk(samples, rate, token, onStart = () => {}) {
 export async function speakVoice(text, onStarted) {
   stopVoice();
   const token = voiceToken;
-  const { config, session, ort } = await loadVoice();
-  const phonemes = await phonemize(globalThis.createPiperPhonemize, text, file => chrome.runtime.getURL("voice/" + file));
-  const sentences = sentenceIds(phonemes, config);
-  let pending = sentences.length ? runVoice(ort, session, config, sentences[0]) : null;
+  const { config, session, ort, piper } = await loadVoice();
+  const phonemes = await piper.phonemize(globalThis.createPiperPhonemize, text, file => chrome.runtime.getURL("voice/" + file));
+  const sentences = piper.sentenceIds(phonemes, config);
+  let pending = sentences.length ? runVoice(piper, ort, session, config, sentences[0]) : null;
   let started = false;
   for (let i = 0; i < sentences.length; i++) {
     const samples = await pending;
     if (token !== voiceToken) return;
-    pending = i + 1 < sentences.length ? runVoice(ort, session, config, sentences[i + 1]) : null;
+    pending = i + 1 < sentences.length ? runVoice(piper, ort, session, config, sentences[i + 1]) : null;
     const onStart = started ? undefined : () => { started = true; onStarted(token); };
     if (!await playChunk(samples, config.audio.sample_rate, token, onStart)) return;
   }
