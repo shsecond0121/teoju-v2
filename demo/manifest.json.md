@@ -1,0 +1,52 @@
+```json
+{
+  "manifest_version": 3,
+  "name": "터주 시연판 · 성능 평가 전",
+  "version": "0.1.5",
+  "permissions": [
+    "storage",
+    "offscreen",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://chatgpt.com/*"
+  ],
+  "action": {
+    "default_popup": "site_settings.html",
+    "default_title": "터주 시연판 · 성능 평가 전"
+  },
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*"
+      ],
+      "css": [
+        "site_hide.css"
+      ],
+      "js": [
+        "site_output_content.js",
+        "site_native_input_content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "incognito": "split",
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "demo_scenarios.json",
+        "site_copy.html",
+        "site_copy.js"
+      ],
+      "matches": [
+        "https://chatgpt.com/*"
+      ],
+      "use_dynamic_url": true
+    }
+  ]
+}
+```

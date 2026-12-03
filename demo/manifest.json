@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "터주 시연판 · 성능 평가 전",
-  "version": "0.1.0",
+  "version": "0.1.5",
   "permissions": [
     "storage",
     "offscreen",
@@ -28,16 +28,16 @@
       ],
       "js": [
         "site_output_content.js",
-        "site_input_content.js"
+        "site_native_input_content.js"
       ],
       "run_at": "document_start"
     }
   ],
+  "incognito": "split",
   "web_accessible_resources": [
     {
       "resources": [
-        "site_input.html",
-        "site_input.js",
+        "demo_scenarios.json",
         "site_copy.html",
         "site_copy.js"
       ],

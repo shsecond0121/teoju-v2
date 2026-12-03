@@ -1,0 +1,5 @@
+```html
+<!doctype html>
+<meta charset="utf-8">
+<script type="module" src="offscreen.js"></script>
+```

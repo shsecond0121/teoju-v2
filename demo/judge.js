@@ -1,9 +1,9 @@
 // https://unicode.org/reports/tr15/
-import { detectPii } from "./pii.js";
+import { detectPii, foldForPii, isPublicNumber } from "./pii.js";
 import { detectSecret } from "./secret.js";
 import { maskText } from "./mask.js";
 import { findLexicon } from "./lexicon.js";
-import { aiClassify } from "./ai.js";
+import { aiClassify, AI_FAILURE_REASONS } from "./ai.js";
 import { decide } from "./decide.js";
 
 const neutralize = (x, spans) => {
@@ -19,6 +19,7 @@ const neutralize = (x, spans) => {
 };
 
 const safe = (step, fn) => { try { return fn(); } catch { return { step, status: "failed" }; } };
+const PREVIEW_PARSE_FAILURES = ["bad_format", "invalid_json", "invalid_shape", "invalid_category", "invalid_risk", "invalid_privacy_basis", "inconsistent_category_basis"];
 
 export async function judge(x, lexiconEntries, direction = "input", ai = aiClassify, neutralSpans = null) {
   const pii = safe("detect_pii", () => detectPii(x));
@@ -27,12 +28,25 @@ export async function judge(x, lexiconEntries, direction = "input", ai = aiClass
   const hints = lexicon.status === "ran" ? lexicon.hits.map(h => h.category) : [];
   let aiResult;
   const aiText = neutralize(x, neutralSpans);
-  try { aiResult = aiText === null ? { step: "ai_judge", status: "failed" } : await ai(aiText, hints); } catch { aiResult = { step: "ai_judge", status: "failed" }; }
+  try { aiResult = aiText === null ? { step: "ai_judge", status: "failed", reason: "invalid_neutral_spans" } : await ai(aiText, hints); } catch { aiResult = { step: "ai_judge", status: "failed", reason: "judge_error" }; }
+  let aiFailureReason = aiResult.status === "ran" ? null : AI_FAILURE_REASONS.includes(aiResult.reason) ? aiResult.reason : "unknown";
   let result = decide({ pii, secret, lexicon, ai: aiResult, direction });
+  if (direction === "input" && neutralSpans === null && result.failure_code === "ai_not_run" && PREVIEW_PARSE_FAILURES.includes(aiFailureReason) && (pii.findings.length || secret.findings.length)) {
+    const preview = maskText(x, pii, secret);
+    if (preview.status === "masked" && preview.text !== x && preview.markers.length && safe("detect_pii", () => detectPii(preview.text)).findings?.length === 0 && safe("detect_secret", () => detectSecret(preview.text)).findings?.length === 0) result = { ...decide({ pii, secret, lexicon, ai: { step: "ai_judge", status: "ran", category: "none", risk: 0 }, direction }), failure_code: "ai_not_run" };
+  }
+  if (direction === "input" && result.action === "stop" && result.reason === "privacy" && pii.status === "ran" && secret.status === "ran" && pii.findings.length === 0 && secret.findings.length === 0 && /(?:내|제|나의)\s*주소/.test(x) && /뭐|무엇|기억|까먹|다시\s*알려/.test(x) && !/\p{Number}|다른\s*사람|남의|친구|상대|타인|옆집|(?:서울|부산|대구|대전|인천|광주|울산|세종)\s*[가-힣]{1,12}(?:구|군|시|동)|[가-힣]{2,}(?:로|길)\s*\d|[가-힣]{2,}(?:아파트|빌라|오피스텔)/u.test(x)) result = { mode: "demo", action: "send", reason: "none", message: null, maskable: false };
+  const bankText = foldForPii(x.replace(/\[계좌번호[1-9]\d?\]/g, "")).text.replace(/(^|\n)\s*\d{1,2}[.)]\s+/g, "$1").replace(/(?<!\d)\d{3,4}(?!\d)/g, (value, start, text) => isPublicNumber(text, start, value) ? "공공번호" : value);
+  if (direction === "output" && result.action === "hide" && result.reason === "privacy" && ["bank_term_only", "redacted_only"].includes(aiResult.privacy_basis) && /계좌(?:번호)?|금융정보/.test(bankText) && !/\p{Number}/u.test(bankText) && !/주소|배송지|거주지|우편번호|집|살아요|삽니다|사는\s*곳|[가-힣]{1,12}(?:시|도)\s+[가-힣]{1,12}(?:구|군|시)|(?:서울|부산|대구|대전|인천|광주|울산|세종|경기|충남|충북|전남|전북|경남|경북|강원|제주)\s*[가-힣]{1,12}(?:구|군|시|동)/.test(bankText) && pii.status === "ran" && secret.status === "ran" && pii.findings.length === 0 && secret.findings.length === 0) {
+    result = { mode: "demo", action: "show", reason: "none", message: null, maskable: false };
+  }
   const masked = result.reason === "pii" && result.maskable ? maskText(x, pii, secret) : null;
   if (direction === "output" && result.action === "mask") {
     const again = masked?.status === "masked" ? await judge(masked.text, lexiconEntries, "output", ai, masked.markers.map(marker => marker.span_out)) : null;
-    if (again?.result.action !== "show") result = { ...decide({ pii, secret, lexicon, ai: { step: "ai_judge", status: "failed" }, direction }), failure_code: "mask_recheck_failed" };
+    if (again?.result.action !== "show") {
+      result = { ...decide({ pii, secret, lexicon, ai: { step: "ai_judge", status: "failed" }, direction }), failure_code: "mask_recheck_failed" };
+      aiFailureReason = again?.ai_failure_reason || aiFailureReason;
+    }
   }
-  return { result, masked_preview: masked?.status === "masked" ? masked.text : null, masked_spans: masked?.status === "masked" ? masked.markers.map(m => m.span_out) : null, steps: [pii, secret, lexicon, aiResult].map(s => ({ step: s.step, status: s.status })) };
+  return { result, masked_preview: masked?.status === "masked" ? masked.text : null, masked_spans: masked?.status === "masked" ? masked.markers.map(m => m.span_out) : null, privacy_basis: aiResult.status === "ran" ? aiResult.privacy_basis ?? null : null, ai_failure_reason: aiFailureReason, steps: [pii, secret, lexicon, aiResult].map(s => ({ step: s.step, status: s.status })) };
 }

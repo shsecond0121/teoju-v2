@@ -38,14 +38,15 @@ export async function prepare(onProgress = () => {}) {
 }
 
 const LABEL = "시연판 · 성능 평가 전";
-const failed = (direction, failureCode = "offscreen_failed") => ({ ok: true, result: { mode: "demo", action: direction === "output" ? "hide" : "stop", reason: "ai_failed", failure_code: failureCode, maskable: false }, message: direction === "output" ? "검사를 마치지 못했거나 위험할 수 있는 내용이라 답을 가렸어요." : "AI 판정을 하지 못해 보내기를 멈췄어요. 잠시 뒤 다시 시도해 주세요.", masked_preview: null, prepared, demo_label: LABEL });
+const failed = (direction, failureCode = "offscreen_failed") => ({ ok: true, result: { mode: "demo", action: direction === "output" ? "hide" : "stop", reason: "ai_failed", failure_code: failureCode, maskable: false }, message: direction === "output" ? "검사를 마치지 못했거나 위험할 수 있는 내용이라 답을 가렸어요." : "AI 판정을 하지 못해 보내기를 멈췄어요. 잠시 뒤 다시 시도해 주세요.", masked_preview: null, ai_failure_reason: null, prepared, demo_label: LABEL });
 
 export async function run(text, direction, neutralSpans = null) {
   if (typeof text !== "string" || !["input", "output"].includes(direction)) return { ok: false, reason: "bad_request" };
+  if (!prepared) return failed(direction, "offscreen_not_prepared");
   let lex;
   try { lex = await loadLexicon(); } catch { return failed(direction, "lexicon_load_failed"); }
   const out = await judge(text, lex, direction, undefined, neutralSpans);
-  return { ok: true, result: persistable(out.result), message: out.result.message ?? null, masked_preview: out.result.maskable ? out.masked_preview : null, masked_spans: out.result.maskable ? out.masked_spans : null, prepared, demo_label: LABEL };
+  return { ok: true, result: persistable(out.result), message: out.result.message ?? null, masked_preview: out.result.maskable ? out.masked_preview : null, masked_spans: out.result.maskable ? out.masked_spans : null, privacy_basis: out.privacy_basis, ai_failure_reason: out.ai_failure_reason, prepared, demo_label: LABEL };
 }
 
 if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
