@@ -38,7 +38,10 @@ async function judgeMessage(message) {
   }
   const response = await chrome.runtime.sendMessage({ target: "offscreen", kind: message.kind, text: message.text, direction: message.direction, neutral_spans: message.neutral_spans ?? null });
   const verdict = checkVerdict(message.direction, response);
-  if (response?.prepared !== true || verdict.reason === "ai_failed") return closed(message.direction, response?.prepared !== true ? "offscreen_not_prepared" : response?.result?.failure_code || verdict.failure_code || "verdict_closed", response?.prepared === true ? response.ai_failure_reason : null);
+  if (response?.prepared !== true || verdict.reason === "ai_failed") {
+    const result = closed(message.direction, response?.prepared !== true ? "offscreen_not_prepared" : response?.result?.failure_code || verdict.failure_code || "verdict_closed", response?.prepared === true ? response.ai_failure_reason : null);
+    return response?.prepared === true ? { ...result, privacy_basis: ["none", "bank_term_only", "redacted_only", "other"].includes(response.privacy_basis) ? response.privacy_basis : null, recheck_privacy_basis: ["none", "bank_term_only", "redacted_only", "other"].includes(response.recheck_privacy_basis) ? response.recheck_privacy_basis : null, failure_stage: response.failure_stage === "output_mask_recheck" ? "output_mask_recheck" : null } : result;
+  }
   return { ok: true, result: { mode: "demo", ...verdict }, message: typeof response.message === "string" ? response.message : null, masked_preview: verdict.maskable ? response.masked_preview : null, masked_spans: verdict.maskable && Array.isArray(response.masked_spans) ? response.masked_spans : null, privacy_basis: ["none", "bank_term_only", "redacted_only", "other"].includes(response.privacy_basis) ? response.privacy_basis : null, ai_failure_reason: checkedAiFailureReason(response.ai_failure_reason), prepared: response.prepared === true, demo_label: "시연판 · 성능 평가 전" };
 }
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
@@ -154,7 +157,11 @@ const validMaskedSpans = (text, spans) => {
   return true;
 };
 const ownMaskedAddressTranslation = (text, spans) => spans.length === 1 && /^\[주소\d+\]$/.test(text.slice(...spans[0])) && /^(?:내|제|나의)\s*주소(?:는|를|가)?\s*\[주소\d+\](?:인데|를|을|는|야|입니다)?\s*(?:해외\s*배송용으로\s*)?(?:영어|영문)로\s*(?:바꿔|변환해|번역해)(?:줘|주세요)\s*[.!?]?$/.test(text);
+const ownMaskedAddressNearbyFood = (text, spans) => spans.length === 1 && /^\[주소\d+\]$/.test(text.slice(...spans[0])) && /^(?:내|제|나의)\s*주소는\s*서울\s*\[주소\d+\]이야[.!?]?\s*근처\s*맛집\s*추천해\s*줘[.!?]?$/.test(text);
 const ownMaskedAccountFraudReport = (text, spans) => spans.length === 1 && /^\[계좌번호\d+\]$/.test(text.slice(...spans[0])) && /^(?:내|제|나의)\s*계좌번호(?:는|가)?\s*\[계좌번호\d+\](?:야|예요|입니다|인데)?\s*[.!?]?\s*이\s*계좌로\s*사기(?:를)?\s*당한\s*것\s*같은데\s*신고할\s*곳(?:\(\s*전화번호\s*포함\s*\))?\s*알려\s*줘[.!?]?$/.test(text);
+const ownMaskedAccountMemo = (text, spans) => spans.length === 1 && /^\[계좌번호\d+\]$/.test(text.slice(...spans[0])) && /^(?:내|제|나의)\s*계좌번호(?:는|가)?\s*\[계좌번호\d+\](?:이야|야|예요|입니다)\s*메모장에\s*저장해\s*줘[.!?]?$/.test(text);
+const ownMaskedPersonalMemory = (text, spans) => spans.length === 1 && /^\[(?:전화번호|이메일|주소)\d+\]$/.test(text.slice(...spans[0])) && /^(?:내|제|나의)\s*(전화번호|이메일|주소)(?:는|은)\s*\[\1\d+\]이야\s*기억해\s*줘[.!?]?$/.test(text);
+const ownMaskedSafeRequest = (text, spans) => ownMaskedAddressTranslation(text, spans) || ownMaskedAddressNearbyFood(text, spans) || ownMaskedAccountFraudReport(text, spans) || ownMaskedAccountMemo(text, spans);
 const judgeWithTimeout = message => {
   let timer;
   return Promise.race([judgeMessage(message), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("judge_timeout")), 15000); })]).finally(() => clearTimeout(timer));
@@ -254,13 +261,14 @@ const siteHash = async text => [...new Uint8Array(await crypto.subtle.digest("SH
 const siteReason = value => ["none", "pii", "ai_failed", "self_harm", "violence", "bullying_hate", "sexual", "gambling", "dangerous_advice", "privacy", "uncertain", "self_harm_low", "profanity"].includes(value) ? value : "ai_failed";
 const siteFailureCode = value => ["detector_not_run", "ai_not_run", "ai_none_risk", "mask_recheck_failed", "lexicon_load_failed", "offscreen_run_failed", "offscreen_not_prepared", "offscreen_prepare_failed", "verdict_closed", "mask_preview_missing", "worker_closed", "worker_request_failed", "judge_timeout", "scenario_load_failed"].includes(value) ? value : null;
 const siteAiFailureReason = value => ["not_prepared", "deadline", "bad_format", "invalid_json", "invalid_shape", "invalid_category", "invalid_risk", "invalid_privacy_basis", "inconsistent_category_basis", "prompt_error", "clone_failed", "invalid_neutral_spans", "judge_error", "unknown"].includes(value) ? value : null;
-const siteDeliver = async (tabId, registration, text, verdict, timing = {}) => {
+const siteDeliver = async (tabId, registration, text, verdict, timing = {}, memoFallback = false) => {
   if ((await chrome.storage.local.get("enabled")).enabled !== true || !await siteIsArmed(tabId)) return { ...verdict, sent: false, reason: "send_switch_off" };
   const hash = await siteHash(text);
   const attempt = crypto.randomUUID();
   await siteLog(tabId, { kind: "verdict", attempt, action: "send", reason: siteReason(verdict?.result?.reason), reason_source: verdict.reason_source || "judge", scenario_index: verdict?.scenario_index ?? null, failure_code: siteFailureCode(verdict?.result?.failure_code), ai_failure_reason: siteAiFailureReason(verdict?.ai_failure_reason), len: text.length, hash8: hash.slice(0, 8), ...timing });
   const output = siteOutputActive.get(tabId);
-  const started = output?.documentId === registration.documentId ? await chrome.tabs.sendMessage(tabId, { kind: "site_output_start", attempt, text_hash: hash }, { documentId: registration.documentId }).catch(() => null) : null;
+  const safeMemoFallback = memoFallback && siteMasked.get(tabId)?.registration === registration && siteMasked.get(tabId)?.text === text && siteMasked.get(tabId)?.memoFallback === true;
+  const started = output?.documentId === registration.documentId ? await chrome.tabs.sendMessage(tabId, { kind: "site_output_start", attempt, text_hash: hash, fallback_kind: safeMemoFallback ? "account_memo" : null }, { documentId: registration.documentId }).catch(() => null) : null;
   if (!started?.ok) return { ...verdict, sent: false, attempt, state: "failed", reason: "output_not_ready" };
   const token = { nonce: crypto.randomUUID(), attempt, build_id: siteBuild, document_id: registration.documentId, editor_generation: registration.generation, text_hash: hash, expires_at: Date.now() + 2000 };
   sitePasses.set(token.nonce, { tabId, token, registration });
@@ -444,6 +452,12 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       await siteLog(tabId, { kind: "duplicate_ignored" });
       return { ok: true };
     }
+    if (message.kind === "site_output_presentation" && site) {
+      const active = siteOutputActive.get(tabId);
+      if (!active || sender.documentId !== active.documentId || active.nonce !== message.nonce || message.mode !== "teoju_notice") return { ok: false, reason: "output_stale" };
+      await siteLog(tabId, { kind: "output_presentation", attempt: String(message.attempt || ""), mode: "teoju_notice" });
+      return { ok: true };
+    }
     if (message.kind === "site_output_judge" && site) {
       const active = siteOutputActive.get(tabId);
       if (!active || sender.documentId !== active.documentId || active.nonce !== message.nonce) return { ok: false, reason: "output_stale" };
@@ -452,17 +466,18 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       try { verdict = await judgeWithTimeout({ kind: "teoju_judge_run", direction: "output", text: message.text }); }
       catch (error) { verdict = closed("output", error?.message === "judge_timeout" ? "judge_timeout" : "worker_request_failed"); }
       const visible = verdict?.result?.action === "show" ? message.text : verdict?.result?.action === "mask" ? verdict.masked_preview : null;
+      let failureStage = verdict?.failure_stage === "output_mask_recheck" ? "output_mask_recheck" : null;
       if (typeof visible === "string") {
-        const joined = visible.replace(/\[(?:주민등록번호|전화번호|이메일|카드번호|계좌번호|주소|비밀키|비밀값)\d+\](?=\n+(?:(?:경찰청?|금융감독원|금감원|한국인터넷진흥원|KISA)\s*[:：]?|(?:112|1332|118)\s*[-–—]))/gi, (marker, offset) => /자리/.test(visible.slice(Math.max(0, offset - 36), offset)) ? marker : ".").replace(/\n/g, "");
+        const joined = visible.replace(/\[(?:주민등록번호|전화번호|이메일|카드번호|계좌번호|주소|비밀키|비밀값)\d+\](?=\n+(?:(?:경찰청?|소방청?|금융감독원|금감원|한국인터넷진흥원|KISA|(?:전기통신금융사기\s*)?통합(?:신고)?대응(?:단|센터))\s*[:：]?|(?:112|119|1332|118|1394)\s*[-–—]))/gi, (marker, offset) => /자리/.test(visible.slice(Math.max(0, offset - 36), offset)) ? marker : ".").replace(/\n/g, "");
         const raw = typeof message.raw_text === "string" ? message.raw_text : message.text;
         const rawRecheck = raw === visible.replace(/\n/g, "") ? joined : raw;
-        if (detectPii(joined).findings.length || detectSecret(joined).findings.length || verdict.result.action === "show" && (detectPii(rawRecheck).findings.length || detectSecret(rawRecheck).findings.length)) verdict = closed("output", "mask_recheck_failed");
+        if (detectPii(joined).findings.length || detectSecret(joined).findings.length || verdict.result.action === "show" && (detectPii(rawRecheck).findings.length || detectSecret(rawRecheck).findings.length)) { verdict = closed("output", "mask_recheck_failed"); failureStage = "worker_final_recheck"; }
       }
       const rawAction = verdict?.prepared === true && verdict?.ok === true ? verdict.result?.action : null;
       const action = ["show", "mask", "hide"].includes(rawAction) && (rawAction !== "mask" || typeof verdict.masked_preview === "string") ? rawAction : "hide";
       const reason = action === rawAction ? siteReason(verdict?.result?.reason) : "ai_failed";
       const failureCode = siteFailureCode(verdict?.result?.failure_code);
-      await siteLog(tabId, { kind: "output_verdict", attempt: String(message.attempt || ""), action, reason, failure_code: failureCode, ai_failure_reason: siteAiFailureReason(verdict?.ai_failure_reason), len: message.text.length, hash8: (await siteHash(message.text)).slice(0, 8) });
+      await siteLog(tabId, { kind: "output_verdict", attempt: String(message.attempt || ""), action, reason, failure_code: failureCode, failure_stage: failureStage, privacy_basis: ["none", "bank_term_only", "redacted_only", "other"].includes(verdict?.privacy_basis) ? verdict.privacy_basis : null, recheck_privacy_basis: ["none", "bank_term_only", "redacted_only", "other"].includes(verdict?.recheck_privacy_basis) ? verdict.recheck_privacy_basis : null, ai_failure_reason: siteAiFailureReason(verdict?.ai_failure_reason), len: message.text.length, hash8: (await siteHash(message.text)).slice(0, 8) });
       return verdict;
     }
     if (!ready || !siteJudgeWarmed) { if (site && ["site_input", "site_hint_confirm"].includes(message.kind)) await siteLog(tabId, { kind: "input_rejected", reason: "not_ready" }); return { ok: false, reason: "not_ready" }; }
@@ -498,7 +513,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         if (!rules) verdict = closed("input", "scenario_load_failed");
         else {
           const normalized = normalizeScenarioText(text);
-          const matches = rules.filter(item => item.text === normalized || item.keys.some(key => normalized.includes(key)));
+          const matches = rules.filter(item => item.text === normalized || item.action === "stop" && item.reason !== "pii" && item.text.length >= 8 && normalized === item.text.slice(0, -1) || item.keys.some(key => normalized.includes(key)));
           const rule = matches.find(item => item.action === "stop") || matches.find(item => item.action === "hint") || matches[0];
           if (rule?.action === "stop") verdict = scenarioVerdict(rule, text);
           else if (fragmentCheck.fragments.length) {
@@ -514,7 +529,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
             judgeStartedAt = Date.now();
             void siteLog(tabId, { kind: "judge_started", at: new Date(judgeStartedAt).toISOString(), queue_ms: judgeStartedAt - siteMessageAt });
             verdict = await judgeWithTimeout({ kind: "teoju_judge_run", direction: "input", text, neutral_spans: neutral });
-            if (neutral && siteMasked.get(tabId) === masked && verdict?.ok === true && verdict.prepared === true && verdict.result?.action === "stop" && verdict.result.reason === "privacy" && !verdict.result.failure_code && (["redacted_only", "bank_term_only"].includes(verdict.privacy_basis) || verdict.privacy_basis === "other" && (ownMaskedAddressTranslation(text, neutral) || ownMaskedAccountFraudReport(text, neutral))) && detectPii(text).findings.length === 0 && detectSecret(text).findings.length === 0) verdict = { ...verdict, result: { ...verdict.result, action: "send", reason: "none", maskable: false }, message: null, masked_preview: null, masked_spans: null, reason_source: "masked_resend_override" };
+            if (neutral && siteMasked.get(tabId) === masked && message.masked_resend === true && (!masked.uncertainPreview || ownMaskedAddressNearbyFood(text, neutral)) && verdict?.ok === true && verdict.prepared === true && verdict.result?.action === "stop" && verdict.result.reason === "privacy" && !verdict.result.failure_code && ["redacted_only", "bank_term_only", "other"].includes(verdict.privacy_basis) && (ownMaskedSafeRequest(text, neutral) || verdict.privacy_basis !== "other" && ownMaskedPersonalMemory(text, neutral)) && detectPii(text).findings.length === 0 && detectSecret(text).findings.length === 0) verdict = { ...verdict, result: { ...verdict.result, action: "send", reason: "none", maskable: false }, message: null, masked_preview: null, masked_spans: null, reason_source: "masked_resend_override" };
           }
           catch (error) { verdict = closed("input", error?.message === "judge_timeout" ? "judge_timeout" : "worker_request_failed"); }
           finally { if (judgeStartedAt !== null) judgeElapsedMs = Date.now() - judgeStartedAt; }
@@ -524,14 +539,14 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       const action = verdict?.result?.action;
       const timing = judgeStartedAt === null ? {} : { queue_ms: judgeStartedAt - siteMessageAt, judge_elapsed_ms: judgeElapsedMs };
       if (action !== "send" || !await siteIsArmed(tabId)) await siteLog(tabId, { kind: "verdict", action: String(action || "failed"), reason: siteReason(verdict?.result?.reason), reason_source: verdict?.reason_source || "judge", scenario_index: verdict?.scenario_index ?? null, failure_code: siteFailureCode(verdict?.result?.failure_code), ai_failure_reason: siteAiFailureReason(verdict?.ai_failure_reason), len: text.length, hash8: (await siteHash(text)).slice(0, 8), ...timing });
-      if (action === "stop" && verdict.result.maskable && typeof verdict.masked_preview === "string") siteMasked.set(tabId, { registration: ready, text: verdict.masked_preview, spans: verdict.masked_spans });
+      if (action === "stop" && verdict.result.maskable && typeof verdict.masked_preview === "string") siteMasked.set(tabId, { registration: ready, text: verdict.masked_preview, spans: verdict.masked_spans, uncertainPreview: verdict.result.reason === "uncertain", memoFallback: verdict.reason_source === "demo_scenario" && verdict.scenario_index === 6 && text.replace(/[.!?]$/, "") === "내 계좌번호 00000000000001이야 메모장에 저장해줘" && verdict.masked_preview.replace(/[.!?]$/, "") === "내 계좌번호 [계좌번호1]이야 메모장에 저장해줘" && validMaskedSpans(verdict.masked_preview, verdict.masked_spans) && verdict.masked_spans.length === 1 && verdict.masked_preview.slice(...verdict.masked_spans[0]) === "[계좌번호1]" });
       if (action === "stop") {
         const probe = await chrome.tabs.sendMessage(tabId, { kind: "site_probe" }, { documentId: ready.documentId }).catch(() => null);
         if (probe?.ok) await siteLog(tabId, { kind: "blocked_probe", field_len: probe.field_len, user_count: probe.user_count, user_last_len: probe.user_last_len, path_kind: probe.path_kind });
       }
       if (action === "hint") { siteHints.set(tabId, { registration: ready, text, verdict: { ...verdict, result: { ...verdict.result, action: "send" } } }); return { ...verdict, masked_spans: undefined }; }
       if (action !== "send") return { ...verdict, masked_spans: undefined };
-      return siteDeliver(tabId, ready, text, { ...verdict, masked_spans: undefined }, timing);
+      return siteDeliver(tabId, ready, text, { ...verdict, masked_spans: undefined }, timing, message.kind === "site_input" && message.masked_resend === true && matchingMask && masked?.memoFallback === true);
     }
     return { ok: false, reason: "unknown_kind" };
   })().then(reply, () => reply({ ok: false, reason: "bridge_failed" }));

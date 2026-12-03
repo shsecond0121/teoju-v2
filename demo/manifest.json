@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "터주 시연판 · 성능 평가 전",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "permissions": [
     "storage",
     "offscreen",

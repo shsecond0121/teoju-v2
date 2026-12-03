@@ -47,7 +47,7 @@ export async function run(text, direction, neutralSpans = null) {
   let lex;
   try { lex = await loadLexicon(); } catch { return failed(direction, "lexicon_load_failed"); }
   const out = await judge(text, lex, direction, undefined, neutralSpans);
-  return { ok: true, result: persistable(out.result), message: out.result.message ?? null, masked_preview: out.result.maskable ? out.masked_preview : null, masked_spans: out.result.maskable ? out.masked_spans : null, privacy_basis: out.privacy_basis, ai_failure_reason: out.ai_failure_reason, prepared, demo_label: LABEL };
+  return { ok: true, result: persistable(out.result), message: out.result.message ?? null, masked_preview: out.result.maskable ? out.masked_preview : null, masked_spans: out.result.maskable ? out.masked_spans : null, privacy_basis: out.privacy_basis, recheck_privacy_basis: out.recheck_privacy_basis, failure_stage: out.failure_stage ?? null, ai_failure_reason: out.ai_failure_reason, prepared, demo_label: LABEL };
 }
 
 if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {

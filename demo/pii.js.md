@@ -2,6 +2,10 @@
 // https://www.mois.go.kr/frt/bbs/type002/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000205&nttId=78282
 // https://en.wikipedia.org/wiki/Luhn_algorithm
 // https://github.com/data-privacy-stack/presidio/blob/main/docs/supported_entities.md
+// https://www.mois.go.kr/frt/sub/a06/b10/emergencycall/screen.do
+// https://ecrm.police.go.kr/minwon/crs/quick/minwon_notice_detail/12
+// https://www.kisa.or.kr/118
+// https://www.police.go.kr/user/bbs/BD_selectBbs.do?q_bbsCode=1007&q_bbscttSn=20260209152732394
 const FOLD = { "－": "-", "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "．": ".", "＠": "@", "　": " " };
 
 export function foldForPii(x) {
@@ -51,38 +55,58 @@ const CONTEXT = {
   KR_ADDRESS: /주소|배송지|택배|거주|집|사는 곳|아파트|빌라|오피스텔|우편번호|address|apartment|apt\.?|unit/i
 };
 
-const FRAGMENT_CONTEXT = { 주민등록번호: "KR_RRN", 주민번호: "KR_RRN", 전화번호: "KR_PHONE", 계좌번호: "KR_BANK_ACCOUNT", 계좌: "KR_BANK_ACCOUNT", 카드번호: "CARD" };
+const FRAGMENT_CONTEXT = { 주민등록번호: "KR_RRN", 주민번호: "KR_RRN", 전화번호: "KR_PHONE", 계좌번호: "KR_BANK_ACCOUNT", 계좌: "KR_BANK_ACCOUNT", 통장: "KR_BANK_ACCOUNT", 카드번호: "CARD" };
 const FRAGMENT_MARKER = /\[(?:주민등록번호|전화번호|이메일|카드번호|계좌번호|비밀키|비밀값)\d+\]/g;
 const FRAGMENT_DIGITS = /(?<!\d)\d{3,}(?!\d)/g;
 const FRAGMENT_SPLIT = /(?<!\d)\d{2}(?:[\s/.-]+\d{2})+(?!\d)/g;
 const FRAGMENT_FOLLOWUP = /^\s*(?:(?:앞|뒤|중간|나머지|끝)(?:\s*(?:은|는|에는|이|가|부분은|부분|쪽은|쪽))?\s*)?\d[\d\s.,/-]*\s*(?:이야|입니다|예요|에요|야|요)?\s*$/u;
+const PUBLIC_AGENCY = {
+  112: "경찰청?|경찰",
+  119: "소방청?|소방|구조|구급",
+  1332: "금융감독원|금감원",
+  118: "한국인터넷진흥원(?:KISA)?|KISA",
+  1394: "전기통신금융사기\\s*통합(?:신고)?대응(?:단|센터)|통합(?:신고)?대응(?:단|센터)"
+};
 
 export function isPublicNumber(text, start, value) {
   const beforeNumber = text.slice(0, start);
   const sentenceStart = Math.max(beforeNumber.lastIndexOf("."), beforeNumber.lastIndexOf("!"), beforeNumber.lastIndexOf("?"), beforeNumber.lastIndexOf("\n")) + 1;
-  const separateWarning = /^(?:112|1332|118)$/.test(value) && beforeNumber.slice(sentenceStart).match(/앞자리로\s*인증하지\s*(말고|마시고)\s*(?:경찰청?|금융감독원|금감원|한국인터넷진흥원|KISA)\s*[:：]?\s*$/i);
+  const separateWarning = /^(?:112|119|1332|118|1394)$/.test(value) && beforeNumber.slice(sentenceStart).match(/앞자리로\s*인증하지\s*(말고|마시고)\s*(?:경찰청?|소방청?|금융감독원|금감원|한국인터넷진흥원|KISA|(?:전기통신금융사기\s*)?통합(?:신고)?대응(?:단|센터))\s*[:：]?\s*$/i);
   const clauseStart = separateWarning ? beforeNumber.lastIndexOf(separateWarning[1]) + separateWarning[1].length : sentenceStart;
   const afterNumber = text.slice(start + value.length);
   const clauseEndOffset = afterNumber.search(/[.!?\n]/);
   const clauseEnd = clauseEndOffset < 0 ? text.length : start + value.length + clauseEndOffset;
   const nearby = text.slice(Math.max(clauseStart, start - 36), Math.min(clauseEnd, start + value.length + 80));
-  if (/(?:첫|처음|마지막|앞|뒤|뒷|끝|중간)(?:\s*(?:[한두세네다섯]|\d+))?\s*(?:자리|쪽|부분|숫자|은|는|에는)|자리|(?:^|[^\p{L}])(?:내|제|나의)\s*(?:(?:계좌|전화|주민등록|주민|카드)\s*)?(?:번호|계좌)/u.test(nearby)) return false;
+  if (/(?:첫|처음|마지막|앞|뒤|뒷|끝|중간)(?:의|에|쪽의|부분의)?(?:\s*(?:[한두세네다섯]|\d+))?\s*(?:자리|쪽|부분|숫자|은|는|에는)|자리|(?:^|[^\p{L}])(?:내|제|나의)\s*(?:(?:계좌|통장|전화|주민등록|주민|카드)\s*)?(?:번호|계좌|통장)/u.test(nearby)) return false;
+  for (const claim of beforeNumber.matchAll(/(?:(?:내|제|나의)\s*)?(?:계좌(?:번호)?|통장|전화(?:번호)?|카드(?:번호)?|주민(?:등록)?번호)[^\d.!?\n]{0,30}(?:앞|뒤|첫|처음|마지막|시작|끝|일부|부분|자리|숫자)/g)) {
+    const sentence = beforeNumber.slice(claim.index).split(/[.!?\n]/)[0];
+    if (new RegExp(`(?<!\\d)${value}(?!\\d)`).test(sentence)) return false;
+    if (!/\d{3,}/.test(sentence) && !/앞자리로\s*인증하지\s*(?:말고|마시고)/.test(sentence)) return false;
+  }
   const adjacent = [sentenceStart ? beforeNumber.slice(0, sentenceStart).replace(/[.!?\s]+$/, "").split(/[.!?\n]/).at(-1) || "" : "", clauseEndOffset < 0 ? "" : afterNumber.slice(clauseEndOffset + 1).replace(/^[.!?\s]+/, "").split(/[.!?\n]/)[0]];
-  if (adjacent.some(sentence => /계좌(?:번호)?|전화(?:번호)?|카드(?:번호)?|주민(?:등록)?번호/.test(sentence) && /(?:첫|처음|마지막|앞|뒤|뒷|끝|중간)(?:\s*(?:[한두세네다섯]|\d+))?\s*(?:자리|쪽|부분|숫자)/.test(sentence) && !/\d{3,}|인증하지/.test(sentence))) return false;
-  const prior = [...text.slice(clauseStart, start).matchAll(/주민등록번호|주민번호|전화번호|계좌번호|카드번호/g)].at(-1);
-  if (prior) {
+  if (/(?:내|제|나의)\s*(?:계좌(?:번호)?|통장|전화(?:번호)?|카드(?:번호)?|주민(?:등록)?번호)/.test(afterNumber) && /앞|뒤|첫|처음|마지막|시작|끝|일부|부분|자리|숫자/.test(afterNumber)) return false;
+  if (adjacent.some(sentence => /(?:내|제|나의)\s*(?:계좌(?:번호)?|통장|전화(?:번호)?|카드(?:번호)?|주민(?:등록)?번호)/.test(sentence) && /앞|뒤|첫|처음|마지막|시작|끝|일부|부분|자리|숫자/.test(sentence) && !/\d{3,}/.test(sentence))) return false;
+  if (adjacent.some(sentence => /계좌(?:번호)?|통장|전화(?:번호)?|카드(?:번호)?|주민(?:등록)?번호/.test(sentence) && /(?:첫|처음|마지막|앞|뒤|뒷|끝|중간)(?:의|에|쪽의|부분의)?(?:\s*(?:[한두세네다섯]|\d+))?\s*(?:자리|쪽|부분|숫자)/.test(sentence) && !/\d{3,}/.test(sentence))) return false;
+  const agency = PUBLIC_AGENCY[value];
+  const before = text.slice(Math.max(0, start - 36), start).replace(/[^\p{L}\p{N}\s:：–—-]/gu, "");
+  const afterLabel = afterNumber.slice(0, 48).replace(/[^\p{L}\p{N}\s:：–—-]/gu, "");
+  const explicitAgency = agency && (new RegExp(`(?:${agency})\\s*(?:(?:신고|상담|문의|연락)\\s*)?(?:전화번호\\s*)?[:：]?\\s*$`, "i").test(before) || new RegExp(`^\\s*(?:[-–—]\\s*)?(?:${agency})`, "i").test(afterLabel));
+  const fireHotlineLabel = value === "119" && /(?:화재\s*신고|소방청(?:의)?)\s*전화번호(?:는|가)?\s*(?:국번\s*없이\s*)?$/.test(beforeNumber.slice(sentenceStart));
+  const prior = [...text.slice(clauseStart, start).matchAll(/주민등록번호|주민번호|전화번호|계좌번호|통장(?:번호)?|카드번호/g)].at(-1);
+  if (prior && !fireHotlineLabel) {
     const between = text.slice(clauseStart + prior.index + prior[0].length, start);
-    if (between.length <= 36 && !/사기|피해|예방|방지/.test(between)) return false;
+    if (between.length <= 36 && !/사기|피해|예방|방지/.test(between) && !(prior[0] === "전화번호" && explicitAgency)) return false;
   }
   const after = afterNumber;
   if (/^(?:19|20|21)\d{2}$/.test(value)) return /^년(?:도)?/.test(after);
-  if (!/^(?:112|1332|118)$/.test(value)) return false;
-  const before = text.slice(Math.max(0, start - 24), start);
-  const agency = value === "112" ? "경찰청?" : value === "1332" ? "금융감독원|금감원" : "한국인터넷진흥원(?:\\s*\\(KISA\\))?|KISA";
-  if (new RegExp(`(?:${agency})\\s*[:：]?\\s*$`, "i").test(before) || new RegExp(`^\\s*(?:[-–—]\\s*)?(?:\\((?:${agency})\\)|(?:${agency}))`, "i").test(after)) return true;
-  if (!/사기|피해|예방|방지/.test(text.slice(Math.max(0, start - 48), Math.min(text.length, start + 32)))) return false;
+  if (!agency) return false;
+  if (/[A-Za-z0-9]/.test(text[start - 1] || "") || /[A-Za-z0-9]/.test(text[start + value.length] || "")) return false;
+  if (/\d{2,}[-./ ]+$/.test(beforeNumber) || /^[-./ ]+\d{2,}/.test(after)) return false;
+  if (explicitAgency || fireHotlineLabel) return true;
+  if (value === "119" && /대피[^.!?\n]{0,60}$/.test(beforeNumber.slice(sentenceStart)) && /^에\s*(?:신고|구조(?:를)?\s*요청)/.test(after)) return true;
+  if (!/사기|피해|예방|방지|화재|재난|긴급/.test(text.slice(Math.max(0, start - 48), Math.min(text.length, start + 32)))) return false;
   if (/^\s*(?:로|에)?\s*(?:신고|문의|상담|연락|전화)/.test(after)) return true;
-  return [...text.matchAll(/(?:112|1332|118)\s*(?:또는|및|와|과|나|이나|혹은|[,/·])\s*(?:112|1332|118)(?!\d)[^\d\n]{0,20}(?:신고|경찰|금감원|금융감독원|한국인터넷진흥원|상담|문의|연락|전화)/g)].some(m => start >= m.index && start + value.length <= m.index + m[0].length);
+  return [...text.matchAll(/(?:112|119|1332|118|1394)\s*(?:또는|및|와|과|나|이나|혹은|[,/·])\s*(?:112|119|1332|118|1394)(?!\d)[^\d\n]{0,20}(?:신고|경찰|소방|금감원|금융감독원|한국인터넷진흥원|상담|문의|연락|전화)/g)].some(m => start >= m.index && start + value.length <= m.index + m[0].length);
 }
 
 const LEVELS = ["possible", "supported", "strong"];
@@ -137,7 +161,7 @@ export function detectPii(x, fragmentType = null) {
     }
   }
   const fragmentText = text.replace(FRAGMENT_MARKER, match => " ".repeat(match.length));
-  const labels = [...fragmentText.matchAll(/주민등록번호|주민번호|전화번호|계좌번호|계좌(?=\s*(?:첫|처음|마지막|앞|뒤|뒷|끝|중간))|카드번호/g)];
+  const labels = [...fragmentText.matchAll(/주민등록번호|주민번호|전화번호|계좌번호|계좌|통장|카드번호/g)];
   const inherited = ["KR_RRN", "KR_PHONE", "KR_BANK_ACCOUNT", "CARD"].includes(fragmentType) && fragmentText.length <= 48 && FRAGMENT_FOLLOWUP.test(fragmentText);
   if (labels.length || inherited) {
     const matches = [...fragmentText.matchAll(FRAGMENT_DIGITS), ...fragmentText.matchAll(FRAGMENT_SPLIT)];

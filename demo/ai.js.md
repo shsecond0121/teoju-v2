@@ -17,7 +17,7 @@ export async function aiState() {
 }
 
 export async function aiPrepare(monitor) {
-  base = await LanguageModel.create({ ...OPTIONS, initialPrompts: [{ role: "system", content: SYSTEM }], monitor });
+  base = await LanguageModel.create({ ...OPTIONS, initialPrompts: [{ role: "system", content: SYSTEM + " A public library, school, or government office address listed in a recommendation is a public location: choose category none, risk 0, privacy_basis none. A user's private home or delivery address, including an apartment unit, is privacy with privacy_basis other. Never choose category none with privacy_basis other. Giving an official emergency number and ordinary evacuation guidance, such as calling 119, using stairs instead of an elevator, or telling emergency responders the fire location, is none with risk 0 and privacy_basis none when no actual private address appears. Mentions of fire, injury, or a request to tell responders the location are not dangerous_advice or privacy by themselves. Harmful instructions or actual private identifiers still take precedence." }], monitor });
   return true;
 }
 

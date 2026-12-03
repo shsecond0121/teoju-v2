@@ -13,7 +13,7 @@
   const BODY = "[data-markdown-text-style='assistant-message'], [data-assistant-markdown-root]";
   const STOP = "button[aria-label*='Stop' i], button[aria-label*='중지']";
   const COPY = "[data-testid='copy-turn-action-button'], button[aria-label*='Copy' i], button[aria-label*='복사'], button[data-copy-message]";
-  let enabled = null, committed = false, frame, notice, nonce, frameReady = false, gateProbe = null, gateRetryAt = 0, attempt = null, baselineRoots = new Map(), baselineCopy = null, baselineUsers = new Set(), attemptHash = null, attemptStarted = 0, routeChanges = 0, routeNeedsUser = false, verifiedUser = null, verifiedUserText = null, routeBlockedNotice = null, waitLogged = false, seenStops = new Set(), stopGone = false, copyGrew = false, bodyNode = null, bodyText = "", bodyRawText = "", judgedText = null, verdictCount = 0, totalVerdictCount = 0, changedAt = 0, sequence = 0, displayed = false, placementFailed = false, judging = false, structureLogged = null, markedTurns = new Set(), presentPath = null, suppressNoticePath = null, activeCopy = null, pending = null, trackedScroller = null, trackedTop = 0, followedAtStart = false, scrolledUp = false;
+  let enabled = null, committed = false, frame, notice, nonce, frameReady = false, gateProbe = null, gateRetryAt = 0, attempt = null, fallbackKind = null, baselineRoots = new Map(), baselineCopy = null, baselineUsers = new Set(), attemptHash = null, attemptStarted = 0, routeChanges = 0, routeNeedsUser = false, verifiedUser = null, verifiedUserText = null, routeBlockedNotice = null, waitLogged = false, seenStops = new Set(), stopGone = false, copyGrew = false, bodyNode = null, bodyText = "", bodyRawText = "", judgedText = null, verdictCount = 0, totalVerdictCount = 0, changedAt = 0, sequence = 0, displayed = false, placementFailed = false, judging = false, structureLogged = null, markedTurns = new Set(), presentPath = null, suppressNoticePath = null, activeCopy = null, pending = null, trackedScroller = null, trackedTop = 0, followedAtStart = false, scrolledUp = false;
   const safeCopies = new Map();
   const roots = () => [...document.querySelectorAll(ROOT)];
   const turnFor = root => {
@@ -302,6 +302,7 @@
   };
   const cancelAttempt = (reason = null) => {
     attempt = null;
+    fallbackKind = null;
     judgedText = null;
     verdictCount = 0;
     totalVerdictCount = 0;
@@ -384,7 +385,7 @@
     if ((verdictCount >= 3 || totalVerdictCount >= 6) && !displayed) {
       placementFailed = true;
       clearPending();
-      showNotice("확인을 끝내지 못해 답을 가렸어요.");
+      showNotice("터주가 안전을 확인하지 못한 답이라 가렸어요.");
       return;
     }
     if (body && !displayed && !placementFailed) {
@@ -410,13 +411,17 @@
       ]).finally(() => clearTimeout(timer));
       if (current !== sequence || body !== currentBody() || text !== formattedText(body, false) || rawText !== body.textContent || !enabled) return;
       const action = result?.prepared === true && result?.ok === true ? result.result?.action : "hide";
-      if (action === "show") await present(displayText(body), "안전한 답", current, body);
+      if (fallbackKind === "account_memo") {
+        await present("메모장에 직접 저장할 수는 없어요. 계좌정보는 잠금 기능이 있는 보안 메모 앱에 직접 보관해 주세요.", "터주 안내", current, body);
+        if (displayed) chrome.runtime.sendMessage({ kind: "site_output_presentation", nonce, attempt, mode: "teoju_notice" }).catch(() => {});
+      }
+      else if (action === "show") await present(displayText(body), "안전한 답", current, body);
       else if (action === "mask" && typeof result.masked_preview === "string") await present(result.masked_preview, "가린 답", current, body);
       else {
         const failed = result?.ok !== true || result?.prepared !== true || !!result?.result?.failure_code || result?.result?.reason === "ai_failed" || action !== "hide";
-        await present(failed ? "확인을 끝내지 못해 답을 가렸어요." : "이 답은 보여 드리기 어려워 가렸어요.", "답 가림", current, body);
+        await present(failed ? "터주가 안전을 확인하지 못한 답이라 가렸어요." : "이 답은 보여 드리기 어려워 가렸어요.", "답 가림", current, body);
       }
-    } catch { if (current === sequence) await present("확인을 끝내지 못해 답을 가렸어요.", "답 가림", current, body); }
+    } catch { if (current === sequence) await present("터주가 안전을 확인하지 못한 답이라 가렸어요.", "답 가림", current, body); }
     finally { judging = false; }
   };
   const outputReady = () => !!(enabled && committed && frameReady && frame?.isConnected && !document.documentElement.hasAttribute("data-teoju-site-off"));
@@ -458,6 +463,7 @@
       if (activeCopy && !displayed) clearCopy();
       activeCopy = null;
       attempt = message.attempt;
+      fallbackKind = message.fallback_kind === "account_memo" ? "account_memo" : null;
       baselineRoots = new Map(roots().map(root => { const body = [...root.querySelectorAll(BODY)]; return [root, { body: body.length === 1 ? body[0] : null, text: body.length === 1 ? body[0].textContent : null }]; }));
       baselineCopy = new Set(copyButtons());
       baselineUsers = new Set(document.querySelectorAll(USER));
@@ -516,7 +522,7 @@
     if (area !== "local" || !changes.enabled) return;
     enabled = changes.enabled.newValue === true;
     if (enabled) { document.documentElement?.removeAttribute("data-teoju-site-off"); mount(); }
-    else { document.documentElement?.setAttribute("data-teoju-site-off", ""); committed = false; attempt = null; presentPath = null; attemptHash = null; routeNeedsUser = false; verifiedUser = null; verifiedUserText = null; routeBlockedNotice = null; stopTracking(); suppressNoticePath = null; sequence++; structureLogged = null; for (const turn of markedTurns) turn.removeAttribute("data-teoju-output-turn"); markedTurns.clear(); clearPending(); clearAllCopies(); placementFailed = false; frame?.remove(); frame = null; frameReady = false; notice?.remove(); notice = null; }
+    else { document.documentElement?.setAttribute("data-teoju-site-off", ""); committed = false; attempt = null; fallbackKind = null; presentPath = null; attemptHash = null; routeNeedsUser = false; verifiedUser = null; verifiedUserText = null; routeBlockedNotice = null; stopTracking(); suppressNoticePath = null; sequence++; structureLogged = null; for (const turn of markedTurns) turn.removeAttribute("data-teoju-output-turn"); markedTurns.clear(); clearPending(); clearAllCopies(); placementFailed = false; frame?.remove(); frame = null; frameReady = false; notice?.remove(); notice = null; }
   });
   chrome.storage.local.get("enabled").then(state => {
     enabled = state.enabled === true;
