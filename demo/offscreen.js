@@ -4,6 +4,7 @@ import { aiState, aiPrepare } from "./ai.js";
 import { makeLexicon } from "./lexicon.js";
 import { judge } from "./judge.js";
 import { persistable } from "./decide.js";
+import { phonemize, sentenceIds, synthesize } from "./piper_voice.js";
 
 let entries = null;
 let prepared = false;
@@ -49,9 +50,86 @@ export async function run(text, direction, neutralSpans = null) {
   return { ok: true, result: persistable(out.result), message: out.result.message ?? null, masked_preview: out.result.maskable ? out.masked_preview : null, masked_spans: out.result.maskable ? out.masked_spans : null, privacy_basis: out.privacy_basis, recheck_privacy_basis: out.recheck_privacy_basis, failure_stage: out.failure_stage ?? null, ai_failure_reason: out.ai_failure_reason, prepared, demo_label: LABEL };
 }
 
+let voice = null;
+let voiceToken = 0;
+let voiceSource = null;
+let voiceContext = null;
+let voiceRuns = Promise.resolve();
+const runVoice = (ort, session, config, ids) => (voiceRuns = voiceRuns.then(() => synthesize(ort, session, config, ids), () => synthesize(ort, session, config, ids)));
+
+function loadVoice() {
+  if (!voice) voice = (async () => {
+    const ort = await import("./voice/ort.wasm.min.mjs");
+    ort.env.wasm.numThreads = 1;
+    ort.env.wasm.wasmPaths = chrome.runtime.getURL("voice/");
+    const config = await (await fetch(chrome.runtime.getURL("voice/ko_KR-kss-medium.onnx.json"))).json();
+    const session = await ort.InferenceSession.create(chrome.runtime.getURL("voice/ko_KR-kss-medium.onnx"), { executionProviders: ["wasm"] });
+    return { config, session, ort };
+  })().catch(error => { voice = null; throw error; });
+  return voice;
+}
+
+export function stopVoice() {
+  voiceToken++;
+  try { voiceSource?.stop(); } catch {}
+  voiceSource = null;
+}
+
+export function playChunk(samples, rate, token, onStart = () => {}) {
+  return new Promise((resolve, reject) => {
+    if (token !== voiceToken) return resolve(false);
+    if (!voiceContext) voiceContext = new AudioContext();
+    let peak = 0;
+    for (const x of samples) peak = Math.max(peak, Math.abs(x));
+    const buffer = voiceContext.createBuffer(1, samples.length, rate);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) channel[i] = peak < 1e-8 ? 0 : Math.max(-1, Math.min(1, samples[i] / peak));
+    const source = voiceContext.createBufferSource();
+    source.buffer = buffer;
+    source.connect(voiceContext.destination);
+    source.onended = () => { if (voiceSource === source) voiceSource = null; resolve(token === voiceToken); };
+    voiceSource = source;
+    voiceContext.resume().then(() => {
+      if (token !== voiceToken) { if (voiceSource === source) voiceSource = null; return resolve(false); }
+      source.start();
+      onStart();
+    }).catch(error => { if (voiceSource === source) voiceSource = null; if (token === voiceToken) reject(error); else resolve(false); });
+  });
+}
+
+export async function speakVoice(text, onStarted) {
+  stopVoice();
+  const token = voiceToken;
+  const { config, session, ort } = await loadVoice();
+  const phonemes = await phonemize(globalThis.createPiperPhonemize, text, file => chrome.runtime.getURL("voice/" + file));
+  const sentences = sentenceIds(phonemes, config);
+  let pending = sentences.length ? runVoice(ort, session, config, sentences[0]) : null;
+  let started = false;
+  for (let i = 0; i < sentences.length; i++) {
+    const samples = await pending;
+    if (token !== voiceToken) return;
+    pending = i + 1 < sentences.length ? runVoice(ort, session, config, sentences[i + 1]) : null;
+    const onStart = started ? undefined : () => { started = true; onStarted(token); };
+    if (!await playChunk(samples, config.audio.sample_rate, token, onStart)) return;
+  }
+  if (!started) throw new Error("voice_empty");
+}
+
 if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (sender.id !== chrome.runtime.id || sender.tab || msg?.target !== "offscreen") return false;
+    if (msg.kind === "teoju_voice_speak") {
+      let answered = false;
+      const answer = value => { if (!answered) { answered = true; reply(value); } };
+      if (typeof msg.text !== "string" || !msg.text.trim()) { answer({ ok: false, reason: "bad_text" }); return false; }
+      speakVoice(msg.text, token => answer({ ok: true, token })).then(() => answer({ ok: false, reason: "stale" }), () => answer({ ok: false, reason: "voice_failed" }));
+      return true;
+    }
+    if (msg.kind === "teoju_voice_stop") {
+      if (msg.token === undefined || msg.token === voiceToken) stopVoice();
+      reply({ ok: true });
+      return false;
+    }
     if (msg.kind === "teoju_judge_prepare") {
       prepare(loaded => { loadedSoFar = loaded; }).then(result => { if (result?.ok) chrome.runtime.sendMessage({ kind: "site_judge_prepared" }).catch(() => {}); reply(result); });
       return true;

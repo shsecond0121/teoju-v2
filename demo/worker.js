@@ -102,14 +102,19 @@ let siteWarming = null;
 let siteWarmFailed = false;
 const siteBuild = chrome.runtime.getManifest().version;
 const siteIsArmed = async tabId => !!siteReady.get(tabId) && siteJudgeWarmed;
-const siteStopVoice = async (tabId = null) => {
+let siteVoiceQueue = Promise.resolve();
+const siteVoiceSerial = task => { const run = siteVoiceQueue.then(task, task); siteVoiceQueue = run.catch(() => {}); return run; };
+const siteStopVoice = (tabId = null) => siteVoiceSerial(() => siteStopVoiceNow(tabId));
+const siteStopVoiceNow = async (tabId = null) => {
   let playing;
   try { playing = (await chrome.storage.session.get(siteVoiceKey))[siteVoiceKey]; } catch {}
   if (tabId !== null && siteVoicePlayingTab !== tabId && playing?.tabId !== tabId) return;
-  siteVoiceGeneration++;
+  const generation = ++siteVoiceGeneration;
   siteVoicePlayingTab = null;
   try { chrome.tts.stop(); } catch {}
-  try { await chrome.storage.session.remove(siteVoiceKey); } catch {}
+  try { if (await hasOffscreen() && generation === siteVoiceGeneration) await chrome.runtime.sendMessage({ target: "offscreen", kind: "teoju_voice_stop" }); } catch {}
+  if (generation !== siteVoiceGeneration || !playing?.id) return;
+  try { if ((await chrome.storage.session.get(siteVoiceKey))[siteVoiceKey]?.id === playing.id) await chrome.storage.session.remove(siteVoiceKey); } catch {}
 };
 const siteFragmentKey = tabId => "site_fragment:" + tabId;
 const siteConversationPath = path => path === "/" || typeof path === "string" && /^\/(?:c|uc)\/[A-Za-z0-9_-]+$/.test(path);
@@ -487,10 +492,14 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       return { ok: true };
     }
     if (message.kind === "site_voice_stop" && site) {
-      const approved = siteVoiceApproved.get(tabId);
-      let playing;
-      try { playing = (await chrome.storage.session.get(siteVoiceKey))[siteVoiceKey]; } catch {}
-      if (approved?.attempt === message.attempt && approved.nonce === message.nonce && approved.documentId === sender.documentId || playing?.tabId === tabId && playing.attempt === message.attempt && playing.nonce === message.nonce && playing.documentId === sender.documentId) { siteVoiceApproved.delete(tabId); await siteStopVoice(tabId); }
+      await siteVoiceSerial(async () => {
+        let playing;
+        try { playing = (await chrome.storage.session.get(siteVoiceKey))[siteVoiceKey]; } catch {}
+        const approved = siteVoiceApproved.get(tabId);
+        const approvedMatch = approved?.attempt === message.attempt && approved.nonce === message.nonce && approved.documentId === sender.documentId;
+        if (approvedMatch) siteVoiceApproved.delete(tabId);
+        if (approvedMatch || playing?.tabId === tabId && playing.attempt === message.attempt && playing.nonce === message.nonce && playing.documentId === sender.documentId) await siteStopVoiceNow(tabId);
+      });
       return { ok: true };
     }
     if (message.kind === "site_voice_speak" && site) {
@@ -503,20 +512,32 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       const settings = await chrome.storage.local.get(["enabled", "voice_enabled"]);
       if (settings.enabled !== true || settings.voice_enabled !== true) return siteVoiceReply(false, "disabled");
       if (detectPii(message.speech_text).findings.length || detectSecret(message.speech_text).findings.length) return siteVoiceReply(false, "unsafe_text");
-      await siteStopVoice();
-      siteVoicePlayingTab = tabId;
-      const generation = siteVoiceGeneration;
-      const voices = await chrome.tts.getVoices().catch(() => []);
-      const korean = voices.find(voice => voice.lang?.toLowerCase().startsWith("ko") && voice.remote !== true);
-      if (!korean || generation !== siteVoiceGeneration || siteVoiceApproved.get(tabId) !== approved) { if (generation === siteVoiceGeneration) siteVoicePlayingTab = null; return siteVoiceReply(false, korean ? "stale" : "no_local_korean_voice"); }
-      const playing = { id: crypto.randomUUID(), tabId, attempt: message.attempt, nonce: message.nonce, documentId: sender.documentId };
-      try { await chrome.storage.session.set({ [siteVoiceKey]: playing }); }
-      catch { if (generation === siteVoiceGeneration) siteVoicePlayingTab = null; return siteVoiceReply(false, "state_failed"); }
-      if (generation !== siteVoiceGeneration || siteVoiceApproved.get(tabId) !== approved) {
-        try { if ((await chrome.storage.session.get(siteVoiceKey))[siteVoiceKey]?.id === playing.id) await chrome.storage.session.remove(siteVoiceKey); } catch {}
-        return siteVoiceReply(false, "stale");
-      }
-      try { await chrome.tts.speak(message.speech_text, { lang: "ko-KR", voiceName: korean.voiceName }); return siteVoiceReply(true); }
+      const start = await siteVoiceSerial(async () => {
+        await siteStopVoiceNow();
+        siteVoicePlayingTab = tabId;
+        const generation = siteVoiceGeneration;
+        const voices = await chrome.tts.getVoices().catch(() => []);
+        const korean = voices.find(voice => voice.lang?.toLowerCase().startsWith("ko") && voice.remote !== true);
+        if (generation !== siteVoiceGeneration || siteVoiceApproved.get(tabId) !== approved) { if (generation === siteVoiceGeneration) siteVoicePlayingTab = null; return { reason: "stale" }; }
+        const playing = { id: crypto.randomUUID(), tabId, attempt: message.attempt, nonce: message.nonce, documentId: sender.documentId };
+        try { await chrome.storage.session.set({ [siteVoiceKey]: playing }); }
+        catch { if (generation === siteVoiceGeneration) siteVoicePlayingTab = null; return { reason: "state_failed" }; }
+        if (generation !== siteVoiceGeneration || siteVoiceApproved.get(tabId) !== approved) {
+          try { if ((await chrome.storage.session.get(siteVoiceKey))[siteVoiceKey]?.id === playing.id) await chrome.storage.session.remove(siteVoiceKey); } catch {}
+          return { reason: "stale" };
+        }
+        return { generation, korean };
+      });
+      if (start.reason) return siteVoiceReply(false, start.reason);
+      const { generation, korean } = start;
+      let piper = null;
+      const voiceCurrent = () => generation === siteVoiceGeneration && siteVoiceApproved.get(tabId) === approved;
+      try { await ensureOffscreen(); if (voiceCurrent()) piper = await chrome.runtime.sendMessage({ target: "offscreen", kind: "teoju_voice_speak", text: message.speech_text }); } catch {}
+      if (piper?.ok === true && !voiceCurrent()) { try { await chrome.runtime.sendMessage({ target: "offscreen", kind: "teoju_voice_stop", token: piper.token }); } catch {} return siteVoiceReply(false, "stale"); }
+      if (piper?.ok === true) return siteVoiceReply(true, "piper");
+      if (piper?.reason === "stale" || generation !== siteVoiceGeneration || siteVoiceApproved.get(tabId) !== approved) return siteVoiceReply(false, "stale");
+      if (!korean) { await siteStopVoice(tabId); return siteVoiceReply(false, "no_local_korean_voice"); }
+      try { await chrome.tts.speak(message.speech_text, { lang: "ko-KR", voiceName: korean.voiceName }); return siteVoiceReply(true, "piper_failed_heami"); }
       catch { if (generation === siteVoiceGeneration) await siteStopVoice(tabId); return siteVoiceReply(false, "tts_failed"); }
     }
     if (message.kind === "site_output_judge" && site) {
