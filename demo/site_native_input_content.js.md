@@ -182,7 +182,7 @@
     if (nonce !== savedNonce || generation !== savedGeneration) return;
     verified = ack?.ok === true && !!bound();
     paintOutline(); updateShield();
-    if (verified && (notice === "보호 연결 준비 중" || notice === CONNECTION_ERROR || ack?.armed && notice === "실제 전송 꺼짐 · 팝업에서 켜 주세요")) setNotice();
+    if (verified && (notice === "보호 연결 준비 중" || notice === CONNECTION_ERROR)) setNotice();
     if (!verified) { setNotice(CONNECTION_ERROR); void register(); }
   };
   const rememberReceived = (text, sentPath) => {
@@ -331,7 +331,7 @@
       }
       if (!armState?.ok || armState.armed !== true) {
         busy = false; checkingText = ""; checkingKind = "";
-        setNotice(armState?.ok && armState.armed === false ? "이 탭은 보내기가 꺼져 있어요. 팝업에서 켜 주세요." : "터주를 준비하지 못해 보내지 않았어요. 글은 그대로 있어요.");
+        setNotice("터주를 준비하지 못해 보내지 않았어요. 글은 그대로 있어요.");
         return;
       }
     }
@@ -369,7 +369,7 @@
     if (result?.timeout) { if (scenario?.action === "stop") setNotice("시연 시나리오 규칙에 따라 보내지 않았어요"); else { attempted = true; setNotice("도착을 확인하지 못했어요. 대화에서 확인한 뒤 새 채팅에서 다시 시도해 주세요."); } return; }
     if (!result?.ok || !ready || !verified) { setNotice(scenario?.action === "stop" ? "시연 시나리오 규칙에 따라 보내지 않았어요" : "확인을 끝내지 못해 보내지 않았어요. 글은 그대로 있어요.", [["다시 확인하기", () => ask("site_input", read())]]); return; }
     const action = result.result?.action;
-    if (action === "send") setNotice(result.sent ? result.attempt === unknownAttempt ? "도착을 확인하지 못했어요. 대화에서 확인해 주세요." : result.attempt === confirmedAttempt ? "" : "전송 시도 · 도착 확인 중" : result.reason === "send_switch_off" ? "이 탭은 보내기가 꺼져 있어요. 팝업에서 켜 주세요." : "보내지 않았어요. 글은 그대로 있어요.");
+    if (action === "send") setNotice(result.sent ? result.attempt === unknownAttempt ? "도착을 확인하지 못했어요. 대화에서 확인해 주세요." : result.attempt === confirmedAttempt ? "" : "전송 시도 · 도착 확인 중" : result.reason === "send_switch_off" ? "터주를 준비하지 못해 보내지 않았어요. 글은 그대로 있어요." : "보내지 않았어요. 글은 그대로 있어요.");
     else if (action === "hint") setNotice(result.message || "한 번 더 확인해 주세요", [["그래도 보내기", () => { if (read() === text) void ask("site_hint_confirm", text); else setNotice("글이 바뀌었어요 · 다시 검사해 주세요"); }]]);
     else if (action === "stop" && result.result?.maskable && typeof result.masked_preview === "string") {
       const found = result.masked_preview.match(/\[(주민등록번호|전화번호|이메일|카드번호|계좌번호|비밀키|비밀값)\d+\]/);

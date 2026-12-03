@@ -8,7 +8,6 @@ const voice = document.getElementById("voice");
 const prepare = document.getElementById("prepare");
 const retry = document.getElementById("retry");
 const check = document.getElementById("check");
-const arm = document.getElementById("arm");
 const exportButton = document.getElementById("export");
 const headline = document.getElementById("headline");
 const state = document.getElementById("state");
@@ -25,11 +24,9 @@ const refresh = async () => {
   const nextModel = await aiState();
   if (version !== refreshVersion) return;
   model = nextModel;
-  arm.setAttribute("aria-checked", site?.armed ? "true" : "false");
-  arm.disabled = !enabled.checked || (!site?.armed && !site?.ready);
   retry.hidden = !enabled.checked || !site?.warm_failed || site?.warm_checking;
   if (!enabled.checked) showHeadline("○ 꺼짐", "off");
-  else if (judge?.prepared && site?.warm_ready && site?.ready) showHeadline(site.armed ? "● 보호 중 · 보내기 켜짐" : "● 보호 중 · 보내기 꺼짐", "ready");
+  else if (judge?.prepared && site?.warm_ready && site?.ready) showHeadline("● 보호 중", "ready");
   else showHeadline("◐ 준비 중", "pending");
   if (!enabled.checked) { show("ChatGPT 보호 꺼짐"); return; }
   if (site?.warm_checking) { show("검사기 실제 판정 확인 중 · 보내기 대기"); return; }
@@ -64,13 +61,6 @@ retry.addEventListener("click", prepareModel);
 check.addEventListener("click", async () => {
   const result = await ask({ kind: "site_button_check" });
   show(result?.ok ? "네 번째 단추에 주황 테두리 표시 · 화면 ↑인지 눈으로 확인하세요 · 현재 type=" + result.type : "단추 후보 불명확 · 전송 중지");
-});
-arm.addEventListener("click", async () => {
-  arm.disabled = true;
-  const site = await ask({ kind: "site_state" });
-  const result = await ask({ kind: site?.armed ? "site_disarm" : "site_arm" });
-  await refresh();
-  if (!result?.ok) show("전송 스위치 차단 · 결합 상태를 확인하세요");
 });
 exportButton.addEventListener("click", async () => {
   const result = await ask({ kind: "site_export" });

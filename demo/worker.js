@@ -101,9 +101,7 @@ let siteJudgeWarmed = false;
 let siteWarming = null;
 let siteWarmFailed = false;
 const siteBuild = chrome.runtime.getManifest().version;
-const siteArmKey = tabId => "site_arm:" + tabId;
-const siteIsArmed = async tabId => (await chrome.storage.session.get(siteArmKey(tabId)))[siteArmKey(tabId)] === true;
-const siteSetArmed = async (tabId, armed) => armed ? chrome.storage.session.set({ [siteArmKey(tabId)]: true }) : chrome.storage.session.remove(siteArmKey(tabId));
+const siteIsArmed = async tabId => !!siteReady.get(tabId) && siteJudgeWarmed;
 const siteStopVoice = async (tabId = null) => {
   let playing;
   try { playing = (await chrome.storage.session.get(siteVoiceKey))[siteVoiceKey]; } catch {}
@@ -230,7 +228,7 @@ const siteClearInput = tabId => {
   siteMasked.delete(tabId);
   for (const [id, pass] of sitePasses) if (pass.tabId === tabId) sitePasses.delete(id);
 };
-const siteClear = async tabId => { await siteStopVoice(tabId); siteAddressMemory.delete(tabId); siteVoiceAttempt.delete(tabId); siteVoiceApproved.delete(tabId); siteClearInput(tabId); siteOutputs.delete(tabId); siteOutputActive.delete(tabId); siteInvalidations.delete(tabId); await chrome.storage.session.remove(siteFragmentKey(tabId)); await siteSetArmed(tabId, false); };
+const siteClear = async tabId => { await siteStopVoice(tabId); siteAddressMemory.delete(tabId); siteVoiceAttempt.delete(tabId); siteVoiceApproved.delete(tabId); siteClearInput(tabId); siteOutputs.delete(tabId); siteOutputActive.delete(tabId); siteInvalidations.delete(tabId); await chrome.storage.session.remove(siteFragmentKey(tabId)); };
 const siteDisableAll = async () => {
   await siteStopVoice();
   siteAddressMemory.clear();
@@ -243,8 +241,8 @@ const siteDisableAll = async () => {
     siteInvalidations.delete(tabId);
   }
   const stored = await chrome.storage.session.get(null);
-  const armKeys = Object.keys(stored).filter(key => key.startsWith("site_arm:") || key.startsWith("site_fragment:"));
-  if (armKeys.length) await chrome.storage.session.remove(armKeys);
+  const fragmentKeys = Object.keys(stored).filter(key => key.startsWith("site_fragment:"));
+  if (fragmentKeys.length) await chrome.storage.session.remove(fragmentKeys);
 };
 const siteCommitOnce = async (tabId, source) => {
   const input = siteInputs.get(tabId);
@@ -287,7 +285,7 @@ const siteCommit = (tabId, source = "event") => {
   task.then(() => { if (siteCommitting.get(tabId) === task) siteCommitting.delete(tabId); });
   return task;
 };
-const siteCommitAll = async () => { await Promise.all([...siteInputs.keys()].map(tabId => siteCommit(tabId, "judge_prepared"))); };
+const siteCommitAll = async (source = "judge_prepared") => { await Promise.all([...siteInputs.keys()].map(tabId => siteCommit(tabId, source))); };
 const siteHash = async text => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map(x => x.toString(16).padStart(2, "0")).join("");
 const siteReason = value => ["none", "pii", "ai_failed", "ai_timeout_fallback", "self_harm", "violence", "bullying_hate", "sexual", "gambling", "dangerous_advice", "privacy", "uncertain", "self_harm_low", "profanity"].includes(value) ? value : "ai_failed";
 const siteFailureCode = value => ["detector_not_run", "ai_not_run", "ai_none_risk", "mask_recheck_failed", "lexicon_load_failed", "offscreen_run_failed", "offscreen_not_prepared", "offscreen_prepare_failed", "verdict_closed", "mask_preview_missing", "worker_closed", "worker_request_failed", "judge_timeout", "scenario_load_failed"].includes(value) ? value : null;
@@ -397,12 +395,6 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       await siteLog(tabId, { kind: "verdict", action: rule.action, reason: rule.reason, reason_source: "demo_scenario", scenario_index: rule.index });
       return { ok: true };
     }
-    if (message.kind === "site_disarm" && popup) {
-      for (const [nonce, pass] of sitePasses) if (pass.tabId === tabId) sitePasses.delete(nonce);
-      await chrome.storage.session.remove(siteFragmentKey(tabId));
-      await siteSetArmed(tabId, false);
-      return { ok: true };
-    }
     if (message.kind === "site_disable" && popup) { await siteDisableAll(); return { ok: true }; }
     if (message.kind === "site_button_check" && popup) {
       const ready = siteReady.get(tabId);
@@ -416,14 +408,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       await siteLog(tabId, { kind: "button_check", candidate_type: result.type });
       return result;
     }
-    if (message.kind === "site_arm" && popup) {
-      const ready = siteReady.get(tabId);
-      if (!ready || !siteJudgeWarmed) return { ok: false, reason: "not_ready" };
-      await siteSetArmed(tabId, true);
-      await siteLog(tabId, { kind: "send_switch_on" });
-      return { ok: true };
-    }
-    if (message.kind === "site_commit_request" && popup) { siteWarmFailed = false; await siteCommit(tabId, "popup"); return { ok: !!siteReady.get(tabId) && siteJudgeWarmed }; }
+    if (message.kind === "site_commit_request" && popup) { siteWarmFailed = false; await siteCommitAll("popup"); return { ok: !!siteReady.get(tabId) && siteJudgeWarmed }; }
     if (message.kind === "site_input_ready" && site) {
       if (!message.nonce || !message.generation || message.build_id !== siteBuild || !sender.documentId) return { ok: false };
       siteClearInput(tabId);
