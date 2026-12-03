@@ -5,6 +5,7 @@ import { aiState } from "./ai.js";
 
 const OPTIONS = { expectedInputs: [{ type: "text", languages: ["en"] }], expectedOutputs: [{ type: "text", languages: ["en"] }] };
 const enabled = document.getElementById("enabled");
+const voice = document.getElementById("voice");
 const prepare = document.getElementById("prepare");
 const retry = document.getElementById("retry");
 const check = document.getElementById("check");
@@ -82,8 +83,13 @@ exportButton.addEventListener("click", async () => {
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
-const saved = await chrome.storage.local.get("enabled");
+const saved = await chrome.storage.local.get(["enabled", "voice_enabled"]);
 enabled.checked = saved.enabled === true;
+voice.checked = saved.voice_enabled === true;
+voice.addEventListener("change", async () => {
+  await chrome.storage.local.set({ voice_enabled: voice.checked });
+  await chrome.runtime.sendMessage({ kind: "site_voice_toggle", tab_id: tabId, enabled: voice.checked }).catch(() => null);
+});
 enabled.addEventListener("change", async () => {
   showHeadline(enabled.checked ? "◐ 준비 중" : "○ 꺼짐", enabled.checked ? "pending" : "off");
   await chrome.storage.local.set({ enabled: enabled.checked });

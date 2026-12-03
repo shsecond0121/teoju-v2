@@ -47,7 +47,7 @@ async function classifyInner(text, hintCategories, signal) {
     if (!parsed.value) return { step: "ai_judge", status: "failed", reason: parsed.reason };
     return { step: "ai_judge", status: "ran", producer: "chrome-prompt-api-en-session", ...parsed.value };
   } catch {
-    return { step: "ai_judge", status: "failed", reason: session ? "prompt_error" : "clone_failed" };
+    return signal.aborted ? { step: "ai_judge", status: "timeout", reason: "deadline" } : { step: "ai_judge", status: "failed", reason: session ? "prompt_error" : "clone_failed" };
   } finally {
     try { session?.destroy(); } catch {}
   }

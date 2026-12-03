@@ -6,7 +6,8 @@
   "permissions": [
     "storage",
     "offscreen",
-    "tabs"
+    "tabs",
+    "tts"
   ],
   "host_permissions": [
     "https://chatgpt.com/*"

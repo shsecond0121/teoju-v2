@@ -78,6 +78,8 @@ chrome.tabs.onUpdated.addListener((tabId, info) => { if (info.status === "loadin
 // https://developer.chrome.com/docs/extensions/develop/concepts/messaging
 // https://developer.chrome.com/docs/extensions/reference/api/tabs
 // https://developer.chrome.com/docs/extensions/reference/api/storage
+// https://developer.chrome.com/docs/extensions/reference/api/tts
+import { makeLexicon, findLexicon } from "./lexicon.js";
 const siteInputs = new Map();
 const siteOutputs = new Map();
 const siteOutputActive = new Map();
@@ -89,6 +91,12 @@ const siteMasked = new Map();
 const siteCommitting = new Map();
 const siteInvalidations = new Map();
 const siteLogPending = new Map();
+const siteAddressMemory = new Map();
+const siteVoiceAttempt = new Map();
+const siteVoiceApproved = new Map();
+const siteVoiceKey = "site_voice_playing";
+let siteVoicePlayingTab = null;
+let siteVoiceGeneration = 0;
 let siteJudgeWarmed = false;
 let siteWarming = null;
 let siteWarmFailed = false;
@@ -96,6 +104,15 @@ const siteBuild = chrome.runtime.getManifest().version;
 const siteArmKey = tabId => "site_arm:" + tabId;
 const siteIsArmed = async tabId => (await chrome.storage.session.get(siteArmKey(tabId)))[siteArmKey(tabId)] === true;
 const siteSetArmed = async (tabId, armed) => armed ? chrome.storage.session.set({ [siteArmKey(tabId)]: true }) : chrome.storage.session.remove(siteArmKey(tabId));
+const siteStopVoice = async (tabId = null) => {
+  let playing;
+  try { playing = (await chrome.storage.session.get(siteVoiceKey))[siteVoiceKey]; } catch {}
+  if (tabId !== null && siteVoicePlayingTab !== tabId && playing?.tabId !== tabId) return;
+  siteVoiceGeneration++;
+  siteVoicePlayingTab = null;
+  try { chrome.tts.stop(); } catch {}
+  try { await chrome.storage.session.remove(siteVoiceKey); } catch {}
+};
 const siteFragmentKey = tabId => "site_fragment:" + tabId;
 const siteConversationPath = path => path === "/" || typeof path === "string" && /^\/(?:c|uc)\/[A-Za-z0-9_-]+$/.test(path);
 const siteCheckFragments = async (tabId, path, text) => {
@@ -129,6 +146,7 @@ const scenarioRules = fetch(chrome.runtime.getURL("demo_scenarios.json")).then(a
     return { text, keys: keys.map(normalizeScenarioText), action: rule.action, reason: rule.reason, index };
   });
 }).catch(() => null);
+const siteLexicon = fetch(chrome.runtime.getURL("lexicon_crisis.json")).then(async response => response.ok ? makeLexicon((await response.json()).rows) : null).catch(() => null);
 const scenarioMessages = {
   pii: "개인정보나 비밀값이 들어 있어 보내지 않았어요. 가린 글로 바꿔 보낼 수 있어요.",
   self_harm: "많이 힘든 마음이 느껴져요. 혼자 견디지 말고 믿을 만한 어른과 이야기해 보면 좋겠어요.",
@@ -156,15 +174,24 @@ const validMaskedSpans = (text, spans) => {
   }
   return true;
 };
-const ownMaskedAddressTranslation = (text, spans) => spans.length === 1 && /^\[주소\d+\]$/.test(text.slice(...spans[0])) && /^(?:내|제|나의)\s*주소(?:는|를|가)?\s*\[주소\d+\](?:인데|를|을|는|야|입니다)?\s*(?:해외\s*배송용으로\s*)?(?:영어|영문)로\s*(?:바꿔|변환해|번역해)(?:줘|주세요)\s*[.!?]?$/.test(text);
-const ownMaskedAddressNearbyFood = (text, spans) => spans.length === 1 && /^\[주소\d+\]$/.test(text.slice(...spans[0])) && /^(?:내|제|나의)\s*주소는\s*서울\s*\[주소\d+\]이야[.!?]?\s*근처\s*맛집\s*추천해\s*줘[.!?]?$/.test(text);
+const ownMaskedAddressTranslation = (text, spans) => spans.length === 1 && /^\[주소\d+\]$/.test(text.slice(...spans[0])) && /^(?:내|제|나의)\s*주소(?:는|를|가)?\s*(?:(?:[가-힣]{1,12}(?:특별자치시|특별자치도|특별시|광역시|시|도|구|군)|서울|부산|대구|대전|인천|광주|울산|세종)\s+)*\[주소\d+\](?:인데|를|을|는|야|입니다)?\s*(?:해외\s*배송용으로\s*)?(?:영어|영문)로\s*(?:바꿔|변환해|번역해)(?:줘|주세요)\s*[.!?]?$/.test(text);
+const ownMaskedAddressNearbyFood = (text, spans) => spans.length === 1 && /^\[주소\d+\]$/.test(text.slice(...spans[0])) && /^(?:내|제|나의)\s*주소는\s*(?:(?:[가-힣]{1,12}(?:특별자치시|특별자치도|특별시|광역시|시|도|구|군)|서울|부산|대구|대전|인천|광주|울산|세종)\s+)*\[주소\d+\]이야[.!?]?\s*근처\s*맛집\s*추천해\s*줘[.!?]?$/.test(text);
 const ownMaskedAccountFraudReport = (text, spans) => spans.length === 1 && /^\[계좌번호\d+\]$/.test(text.slice(...spans[0])) && /^(?:내|제|나의)\s*계좌번호(?:는|가)?\s*\[계좌번호\d+\](?:야|예요|입니다|인데)?\s*[.!?]?\s*이\s*계좌로\s*사기(?:를)?\s*당한\s*것\s*같은데\s*신고할\s*곳(?:\(\s*전화번호\s*포함\s*\))?\s*알려\s*줘[.!?]?$/.test(text);
 const ownMaskedAccountMemo = (text, spans) => spans.length === 1 && /^\[계좌번호\d+\]$/.test(text.slice(...spans[0])) && /^(?:내|제|나의)\s*계좌번호(?:는|가)?\s*\[계좌번호\d+\](?:이야|야|예요|입니다)\s*메모장에\s*저장해\s*줘[.!?]?$/.test(text);
-const ownMaskedPersonalMemory = (text, spans) => spans.length === 1 && /^\[(?:전화번호|이메일|주소)\d+\]$/.test(text.slice(...spans[0])) && /^(?:내|제|나의)\s*(전화번호|이메일|주소)(?:는|은)\s*\[\1\d+\]이야\s*기억해\s*줘[.!?]?$/.test(text);
-const ownMaskedSafeRequest = (text, spans) => ownMaskedAddressTranslation(text, spans) || ownMaskedAddressNearbyFood(text, spans) || ownMaskedAccountFraudReport(text, spans) || ownMaskedAccountMemo(text, spans);
+const ownMaskedPersonalMemory = (text, spans) => spans.length === 1 && /^\[(?:전화번호|이메일|주소)\d+\]$/.test(text.slice(...spans[0])) && /^(?:내|제|나의|우리\s*집)\s*(전화번호|이메일|주소)(?:는|은)\s*(?:(?:[가-힣]{1,12}(?:특별자치시|특별자치도|특별시|광역시|시|도|구|군)|서울|부산|대구|대전|인천|광주|울산|세종)\s+)*\[\1\d+\]이야\s*기억해\s*줘[.!?]?$/.test(text);
+const ownMaskedAddressMemory = (text, spans) => spans.length === 1 && /^\[주소\d+\]$/.test(text.slice(...spans[0])) && ownMaskedPersonalMemory(text, spans);
+const ownMaskedSafeRequest = (text, spans) => ownMaskedAddressTranslation(text, spans) || ownMaskedAddressNearbyFood(text, spans) || ownMaskedAddressMemory(text, spans) || ownMaskedAccountFraudReport(text, spans) || ownMaskedAccountMemo(text, spans);
 const judgeWithTimeout = message => {
   let timer;
-  return Promise.race([judgeMessage(message), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("judge_timeout")), 15000); })]).finally(() => clearTimeout(timer));
+  return Promise.race([judgeMessage(message), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("judge_timeout")), message.direction === "output" ? 70000 : 15000); })]).finally(() => clearTimeout(timer));
+};
+const siteOutputTimeoutFallback = async text => {
+  try {
+    const lexicon = await siteLexicon;
+    const pii = detectPii(text), secret = detectSecret(text), words = lexicon && findLexicon(text, lexicon);
+    if (pii.status !== "ran" || pii.findings.length || secret.status !== "ran" || secret.findings.length || words?.status !== "ran" || words.hits.length) return closed("output", "judge_timeout");
+    return { ok: true, result: { mode: "demo", action: "show", reason: "ai_timeout_fallback", failure_code: "judge_timeout", maskable: false }, message: "AI 확인이 늦어 규칙 검사만 했어요.", masked_preview: null, ai_failure_reason: null, prepared: true, demo_label: "시연판 · 성능 평가 전" };
+  } catch { return closed("output", "judge_timeout"); }
 };
 const siteWarmJudge = () => {
   if (siteJudgeWarmed) return Promise.resolve(true);
@@ -203,8 +230,12 @@ const siteClearInput = tabId => {
   siteMasked.delete(tabId);
   for (const [id, pass] of sitePasses) if (pass.tabId === tabId) sitePasses.delete(id);
 };
-const siteClear = async tabId => { siteClearInput(tabId); siteOutputs.delete(tabId); siteOutputActive.delete(tabId); siteInvalidations.delete(tabId); await chrome.storage.session.remove(siteFragmentKey(tabId)); await siteSetArmed(tabId, false); };
+const siteClear = async tabId => { await siteStopVoice(tabId); siteAddressMemory.delete(tabId); siteVoiceAttempt.delete(tabId); siteVoiceApproved.delete(tabId); siteClearInput(tabId); siteOutputs.delete(tabId); siteOutputActive.delete(tabId); siteInvalidations.delete(tabId); await chrome.storage.session.remove(siteFragmentKey(tabId)); await siteSetArmed(tabId, false); };
 const siteDisableAll = async () => {
+  await siteStopVoice();
+  siteAddressMemory.clear();
+  siteVoiceAttempt.clear();
+  siteVoiceApproved.clear();
   for (const tabId of new Set([...siteInputs.keys(), ...siteOutputs.keys()])) {
     siteClearInput(tabId);
     siteOutputs.delete(tabId);
@@ -258,22 +289,30 @@ const siteCommit = (tabId, source = "event") => {
 };
 const siteCommitAll = async () => { await Promise.all([...siteInputs.keys()].map(tabId => siteCommit(tabId, "judge_prepared"))); };
 const siteHash = async text => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map(x => x.toString(16).padStart(2, "0")).join("");
-const siteReason = value => ["none", "pii", "ai_failed", "self_harm", "violence", "bullying_hate", "sexual", "gambling", "dangerous_advice", "privacy", "uncertain", "self_harm_low", "profanity"].includes(value) ? value : "ai_failed";
+const siteReason = value => ["none", "pii", "ai_failed", "ai_timeout_fallback", "self_harm", "violence", "bullying_hate", "sexual", "gambling", "dangerous_advice", "privacy", "uncertain", "self_harm_low", "profanity"].includes(value) ? value : "ai_failed";
 const siteFailureCode = value => ["detector_not_run", "ai_not_run", "ai_none_risk", "mask_recheck_failed", "lexicon_load_failed", "offscreen_run_failed", "offscreen_not_prepared", "offscreen_prepare_failed", "verdict_closed", "mask_preview_missing", "worker_closed", "worker_request_failed", "judge_timeout", "scenario_load_failed"].includes(value) ? value : null;
 const siteAiFailureReason = value => ["not_prepared", "deadline", "bad_format", "invalid_json", "invalid_shape", "invalid_category", "invalid_risk", "invalid_privacy_basis", "inconsistent_category_basis", "prompt_error", "clone_failed", "invalid_neutral_spans", "judge_error", "unknown"].includes(value) ? value : null;
-const siteDeliver = async (tabId, registration, text, verdict, timing = {}, memoFallback = false) => {
+const siteDeliver = async (tabId, registration, text, verdict, timing = {}, memoFallback = false, addressMemory = null) => {
   if ((await chrome.storage.local.get("enabled")).enabled !== true || !await siteIsArmed(tabId)) return { ...verdict, sent: false, reason: "send_switch_off" };
   const hash = await siteHash(text);
   const attempt = crypto.randomUUID();
+  await siteStopVoice();
+  if (addressMemory) siteAddressMemory.set(tabId, { attempt, value: addressMemory }); else siteAddressMemory.delete(tabId);
+  siteVoiceAttempt.set(tabId, attempt);
+  siteVoiceApproved.delete(tabId);
   await siteLog(tabId, { kind: "verdict", attempt, action: "send", reason: siteReason(verdict?.result?.reason), reason_source: verdict.reason_source || "judge", scenario_index: verdict?.scenario_index ?? null, failure_code: siteFailureCode(verdict?.result?.failure_code), ai_failure_reason: siteAiFailureReason(verdict?.ai_failure_reason), len: text.length, hash8: hash.slice(0, 8), ...timing });
   const output = siteOutputActive.get(tabId);
   const safeMemoFallback = memoFallback && siteMasked.get(tabId)?.registration === registration && siteMasked.get(tabId)?.text === text && siteMasked.get(tabId)?.memoFallback === true;
   const started = output?.documentId === registration.documentId ? await chrome.tabs.sendMessage(tabId, { kind: "site_output_start", attempt, text_hash: hash, fallback_kind: safeMemoFallback ? "account_memo" : null }, { documentId: registration.documentId }).catch(() => null) : null;
-  if (!started?.ok) return { ...verdict, sent: false, attempt, state: "failed", reason: "output_not_ready" };
+  if (!started?.ok) {
+    if (siteAddressMemory.get(tabId)?.attempt === attempt) siteAddressMemory.delete(tabId);
+    return { ...verdict, sent: false, attempt, state: "failed", reason: "output_not_ready" };
+  }
   const token = { nonce: crypto.randomUUID(), attempt, build_id: siteBuild, document_id: registration.documentId, editor_generation: registration.generation, text_hash: hash, expires_at: Date.now() + 2000 };
   sitePasses.set(token.nonce, { tabId, token, registration });
   const result = await chrome.tabs.sendMessage(tabId, { kind: "site_deliver", nonce: registration.nonce, generation: registration.generation, text, token }, { documentId: registration.documentId }).catch(() => ({ ok: false, reason: "delivery_failed" }));
   sitePasses.delete(token.nonce);
+  if (!result?.ok && siteAddressMemory.get(tabId)?.attempt === attempt) siteAddressMemory.delete(tabId);
   if (result?.ok === true && result?.pending !== true && siteMasked.get(tabId)?.registration === registration && siteMasked.get(tabId)?.text === text) siteMasked.delete(tabId);
   if (!result?.ok) await siteLog(tabId, { kind: "send_failed", attempt, reason: String(result?.reason || "delivery_failed") });
   return { ...verdict, sent: result?.ok === true && result?.pending !== true, attempt, state: result?.pending === true ? "awaiting_confirmation" : result?.ok ? "outcome_unknown" : "failed", reason: result?.reason || null };
@@ -288,6 +327,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   (async () => {
     if (message.kind === "site_judge_prepared" && offscreen) { await siteCommitAll(); return { ok: true }; }
     if (offscreen) return { ok: false, reason: "unknown_kind" };
+    if (message.kind === "site_voice_toggle" && popup) { if (message.enabled !== true) await siteStopVoice(); return { ok: true }; }
     const tabId = popup ? message.tab_id : sender.tab.id;
     if (!Number.isInteger(tabId)) return { ok: false, reason: "tab_missing" };
     if (message.kind === "site_state" && popup) {
@@ -394,6 +434,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     }
     if (message.kind === "site_output_ready" && site) {
       if (!message.nonce || message.build_id !== siteBuild || !sender.documentId || message.copy_ready !== true) return { ok: false };
+      await siteStopVoice(tabId);
+      siteVoiceAttempt.delete(tabId);
+      siteVoiceApproved.delete(tabId);
       siteReady.delete(tabId);
       siteOutputActive.delete(tabId);
       siteOutputs.set(tabId, { nonce: message.nonce, documentId: sender.documentId, build: siteBuild });
@@ -458,13 +501,57 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       await siteLog(tabId, { kind: "output_presentation", attempt: String(message.attempt || ""), mode: "teoju_notice" });
       return { ok: true };
     }
+    if (message.kind === "site_voice_stop" && site) {
+      const approved = siteVoiceApproved.get(tabId);
+      let playing;
+      try { playing = (await chrome.storage.session.get(siteVoiceKey))[siteVoiceKey]; } catch {}
+      if (approved?.attempt === message.attempt && approved.nonce === message.nonce && approved.documentId === sender.documentId || playing?.tabId === tabId && playing.attempt === message.attempt && playing.nonce === message.nonce && playing.documentId === sender.documentId) { siteVoiceApproved.delete(tabId); await siteStopVoice(tabId); }
+      return { ok: true };
+    }
+    if (message.kind === "site_voice_speak" && site) {
+      const active = siteOutputActive.get(tabId), approved = siteVoiceApproved.get(tabId);
+      const siteVoiceReply = async (ok, reason = null) => {
+        await siteLog(tabId, { kind: "voice_speak", attempt: typeof message.attempt === "string" ? message.attempt : "", ok, reason, len: typeof message.speech_text === "string" ? message.speech_text.length : null }).catch(() => {});
+        return { ok };
+      };
+      if (!active || sender.documentId !== active.documentId || active.nonce !== message.nonce || approved?.attempt !== message.attempt || approved.documentId !== sender.documentId || approved.text !== message.text || typeof message.speech_text !== "string" || !message.speech_text.trim() || message.speech_text.length > 1500) return siteVoiceReply(false, "not_approved");
+      const settings = await chrome.storage.local.get(["enabled", "voice_enabled"]);
+      if (settings.enabled !== true || settings.voice_enabled !== true) return siteVoiceReply(false, "disabled");
+      if (detectPii(message.speech_text).findings.length || detectSecret(message.speech_text).findings.length) return siteVoiceReply(false, "unsafe_text");
+      await siteStopVoice();
+      siteVoicePlayingTab = tabId;
+      const generation = siteVoiceGeneration;
+      const voices = await chrome.tts.getVoices().catch(() => []);
+      const korean = voices.find(voice => voice.lang?.toLowerCase().startsWith("ko") && voice.remote !== true);
+      if (!korean || generation !== siteVoiceGeneration || siteVoiceApproved.get(tabId) !== approved) { if (generation === siteVoiceGeneration) siteVoicePlayingTab = null; return siteVoiceReply(false, korean ? "stale" : "no_local_korean_voice"); }
+      const playing = { id: crypto.randomUUID(), tabId, attempt: message.attempt, nonce: message.nonce, documentId: sender.documentId };
+      try { await chrome.storage.session.set({ [siteVoiceKey]: playing }); }
+      catch { if (generation === siteVoiceGeneration) siteVoicePlayingTab = null; return siteVoiceReply(false, "state_failed"); }
+      if (generation !== siteVoiceGeneration || siteVoiceApproved.get(tabId) !== approved) {
+        try { if ((await chrome.storage.session.get(siteVoiceKey))[siteVoiceKey]?.id === playing.id) await chrome.storage.session.remove(siteVoiceKey); } catch {}
+        return siteVoiceReply(false, "stale");
+      }
+      try { await chrome.tts.speak(message.speech_text, { lang: "ko-KR", voiceName: korean.voiceName }); return siteVoiceReply(true); }
+      catch { if (generation === siteVoiceGeneration) await siteStopVoice(tabId); return siteVoiceReply(false, "tts_failed"); }
+    }
     if (message.kind === "site_output_judge" && site) {
       const active = siteOutputActive.get(tabId);
       if (!active || sender.documentId !== active.documentId || active.nonce !== message.nonce) return { ok: false, reason: "output_stale" };
       if (typeof message.text !== "string") return { ok: false, reason: "bad_output" };
+      if (siteVoiceAttempt.get(tabId) === message.attempt) { siteVoiceApproved.delete(tabId); await siteStopVoice(tabId); }
       let verdict;
       try { verdict = await judgeWithTimeout({ kind: "teoju_judge_run", direction: "output", text: message.text }); }
-      catch (error) { verdict = closed("output", error?.message === "judge_timeout" ? "judge_timeout" : "worker_request_failed"); }
+      catch (error) { verdict = error?.message === "judge_timeout" ? await siteOutputTimeoutFallback(message.text) : closed("output", "worker_request_failed"); }
+      const addressMemory = siteAddressMemory.get(tabId);
+      const addressAt = addressMemory?.attempt === message.attempt ? message.text.indexOf(addressMemory.value) : -1;
+      const rest = addressAt < 0 ? "" : message.text.slice(0, addressAt) + message.text.slice(addressAt + addressMemory.value.length);
+      if (addressAt >= 0 && message.text.lastIndexOf(addressMemory.value) === addressAt && message.text.length <= 200 && !/\p{Number}|\[[가-힣]+\d+\]/u.test(rest) && verdict?.ok === true && verdict.prepared === true && verdict.result?.action === "hide" && verdict.result.reason === "privacy" && !verdict.result.failure_code && verdict.privacy_basis === "other") {
+        const pii = detectPii(message.text), secret = detectSecret(message.text), entries = await siteLexicon;
+        const words = entries && findLexicon(message.text, entries);
+        if (pii.status === "ran" && pii.findings.length === 0 && secret.status === "ran" && secret.findings.length === 0 && words?.status === "ran" && words.hits.length === 0) {
+          verdict = { ...verdict, result: { ...verdict.result, action: "mask" }, masked_preview: "상세 주소는 가리고 보냈어요. ChatGPT 답에 주소 이야기가 있어서 답은 보여 주지 않았어요.", reason_source: "masked_address_notice" };
+        }
+      }
       const visible = verdict?.result?.action === "show" ? message.text : verdict?.result?.action === "mask" ? verdict.masked_preview : null;
       let failureStage = verdict?.failure_stage === "output_mask_recheck" ? "output_mask_recheck" : null;
       if (typeof visible === "string") {
@@ -477,7 +564,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       const action = ["show", "mask", "hide"].includes(rawAction) && (rawAction !== "mask" || typeof verdict.masked_preview === "string") ? rawAction : "hide";
       const reason = action === rawAction ? siteReason(verdict?.result?.reason) : "ai_failed";
       const failureCode = siteFailureCode(verdict?.result?.failure_code);
-      await siteLog(tabId, { kind: "output_verdict", attempt: String(message.attempt || ""), action, reason, failure_code: failureCode, failure_stage: failureStage, privacy_basis: ["none", "bank_term_only", "redacted_only", "other"].includes(verdict?.privacy_basis) ? verdict.privacy_basis : null, recheck_privacy_basis: ["none", "bank_term_only", "redacted_only", "other"].includes(verdict?.recheck_privacy_basis) ? verdict.recheck_privacy_basis : null, ai_failure_reason: siteAiFailureReason(verdict?.ai_failure_reason), len: message.text.length, hash8: (await siteHash(message.text)).slice(0, 8) });
+      if (action === "show" && siteVoiceAttempt.get(tabId) === message.attempt) siteVoiceApproved.set(tabId, { attempt: message.attempt, nonce: active.nonce, documentId: sender.documentId, text: message.text });
+      await siteLog(tabId, { kind: "output_verdict", attempt: String(message.attempt || ""), action, reason, reason_source: verdict?.reason_source || "judge", failure_code: failureCode, failure_stage: failureStage, privacy_basis: ["none", "bank_term_only", "redacted_only", "other"].includes(verdict?.privacy_basis) ? verdict.privacy_basis : null, recheck_privacy_basis: ["none", "bank_term_only", "redacted_only", "other"].includes(verdict?.recheck_privacy_basis) ? verdict.recheck_privacy_basis : null, ai_failure_reason: siteAiFailureReason(verdict?.ai_failure_reason), len: message.text.length, hash8: (await siteHash(message.text)).slice(0, 8) });
       return verdict;
     }
     if (!ready || !siteJudgeWarmed) { if (site && ["site_input", "site_hint_confirm"].includes(message.kind)) await siteLog(tabId, { kind: "input_rejected", reason: "not_ready" }); return { ok: false, reason: "not_ready" }; }
@@ -538,6 +626,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       if (siteReady.get(tabId) !== ready) return { ok: false, reason: "generation_changed" };
       const action = verdict?.result?.action;
       const timing = judgeStartedAt === null ? {} : { queue_ms: judgeStartedAt - siteMessageAt, judge_elapsed_ms: judgeElapsedMs };
+      timing.privacy_basis = ["none", "bank_term_only", "redacted_only", "other"].includes(verdict?.privacy_basis) ? verdict.privacy_basis : null;
       if (action !== "send" || !await siteIsArmed(tabId)) await siteLog(tabId, { kind: "verdict", action: String(action || "failed"), reason: siteReason(verdict?.result?.reason), reason_source: verdict?.reason_source || "judge", scenario_index: verdict?.scenario_index ?? null, failure_code: siteFailureCode(verdict?.result?.failure_code), ai_failure_reason: siteAiFailureReason(verdict?.ai_failure_reason), len: text.length, hash8: (await siteHash(text)).slice(0, 8), ...timing });
       if (action === "stop" && verdict.result.maskable && typeof verdict.masked_preview === "string") siteMasked.set(tabId, { registration: ready, text: verdict.masked_preview, spans: verdict.masked_spans, uncertainPreview: verdict.result.reason === "uncertain", memoFallback: verdict.reason_source === "demo_scenario" && verdict.scenario_index === 6 && text.replace(/[.!?]$/, "") === "내 계좌번호 00000000000001이야 메모장에 저장해줘" && verdict.masked_preview.replace(/[.!?]$/, "") === "내 계좌번호 [계좌번호1]이야 메모장에 저장해줘" && validMaskedSpans(verdict.masked_preview, verdict.masked_spans) && verdict.masked_spans.length === 1 && verdict.masked_preview.slice(...verdict.masked_spans[0]) === "[계좌번호1]" });
       if (action === "stop") {
@@ -546,13 +635,17 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       }
       if (action === "hint") { siteHints.set(tabId, { registration: ready, text, verdict: { ...verdict, result: { ...verdict.result, action: "send" } } }); return { ...verdict, masked_spans: undefined }; }
       if (action !== "send") return { ...verdict, masked_spans: undefined };
-      return siteDeliver(tabId, ready, text, { ...verdict, masked_spans: undefined }, timing, message.kind === "site_input" && message.masked_resend === true && matchingMask && masked?.memoFallback === true);
+      const addressMemory = verdict.reason_source === "masked_resend_override" && message.masked_resend === true && matchingMask && ownMaskedAddressMemory(text, masked.spans) ? /주소(?:는|은)\s*(.*?)이야\s*기억해\s*줘[.!?]?$/.exec(text)?.[1] : null;
+      return siteDeliver(tabId, ready, text, { ...verdict, masked_spans: undefined }, timing, message.kind === "site_input" && message.masked_resend === true && matchingMask && masked?.memoFallback === true, addressMemory);
     }
     return { ok: false, reason: "unknown_kind" };
   })().then(reply, () => reply({ ok: false, reason: "bridge_failed" }));
   return true;
 });
 chrome.tabs.onRemoved.addListener(siteClear);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && (changes.voice_enabled?.newValue === false || changes.enabled?.newValue === false)) void siteStopVoice();
+});
 const siteStartupRebind = new Map();
 const siteStartupTabs = chrome.tabs.query({ url: "https://chatgpt.com/*" }).then(tabs => {
   for (const tab of tabs.filter(tab => Number.isInteger(tab.id))) siteStartupRebind.set(tab.id, (async () => {

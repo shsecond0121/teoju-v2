@@ -19,10 +19,12 @@ export function maskText(x, detection, secret) {
   let out = "", at = 0;
   const markers = [];
   for (const p of spans) {
+    const prefix = p.type === "KR_ADDRESS" ? /^(?:[가-힣]{1,12}(?:특별자치시|특별자치도|특별시|광역시|시|도|구|군)\s+)+/.exec(x.slice(p.start, p.end)) : null;
+    const start = prefix ? p.start + prefix[0].length : p.start;
     counters[p.type] = (counters[p.type] || 0) + 1;
     const marker = `[${LABEL[p.type]}${counters[p.type]}]`;
-    out += x.slice(at, p.start) + marker;
-    markers.push({ marker, type_id: p.type, span_x: [p.start, p.end], span_out: [out.length - marker.length, out.length] });
+    out += x.slice(at, start) + marker;
+    markers.push({ marker, type_id: p.type, span_x: [start, p.end], span_out: [out.length - marker.length, out.length] });
     at = p.end;
   }
   out += x.slice(at);

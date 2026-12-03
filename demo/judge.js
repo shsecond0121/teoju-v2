@@ -28,9 +28,9 @@ export async function judge(x, lexiconEntries, direction = "input", ai = aiClass
   const hints = lexicon.status === "ran" ? lexicon.hits.map(h => h.category) : [];
   let aiResult;
   const aiText = neutralize(x, neutralSpans);
-  try { aiResult = aiText === null ? { step: "ai_judge", status: "failed", reason: "invalid_neutral_spans" } : await ai(aiText, hints); } catch { aiResult = { step: "ai_judge", status: "failed", reason: "judge_error" }; }
+  try { aiResult = aiText === null ? { step: "ai_judge", status: "failed", reason: "invalid_neutral_spans" } : await ai(aiText, hints, direction === "output" ? 20000 : 5000); } catch { aiResult = { step: "ai_judge", status: "failed", reason: "judge_error" }; }
   if (direction === "output" && aiResult.reason === "inconsistent_category_basis" && pii.status === "ran" && (pii.findings.some(finding => finding.type_id === "KR_ADDRESS") || neutralSpans?.length && secret.status === "ran" && pii.findings.length === 0 && secret.findings.length === 0)) {
-    try { aiResult = await ai(aiText, hints); } catch { aiResult = { step: "ai_judge", status: "failed", reason: "judge_error" }; }
+    try { aiResult = await ai(aiText, hints, 20000); } catch { aiResult = { step: "ai_judge", status: "failed", reason: "judge_error" }; }
   }
   let aiFailureReason = aiResult.status === "ran" ? null : AI_FAILURE_REASONS.includes(aiResult.reason) ? aiResult.reason : "unknown";
   let failureStage = null;

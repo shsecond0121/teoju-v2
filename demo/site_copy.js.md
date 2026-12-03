@@ -26,7 +26,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message.kind === "copy_measure") { reply({ ok: true, nonce, height: reportHeight(true) }); return false; }
   if (message.kind === "copy_clear") { body.textContent = ""; reply({ ok: true }); return false; }
   if (message.kind === "copy_set" && typeof message.text === "string") {
-    label.textContent = message.label === "가린 답" ? "🛡 터주가 가린 답 · 시연판" : message.label === "답 가림" ? "🛡 답을 가렸어요 · 시연판" : message.label === "터주 안내" ? "🛡 터주 안내 · 시연판 — 원래 답은 가렸어요" : "🛡 터주가 확인한 답 · 시연판";
+    label.textContent = message.label === "가린 답" ? "🛡 터주가 가린 답 · 시연판" : message.label === "답 가림" ? "🛡 답을 가렸어요 · 시연판" : message.label === "터주 안내" ? "🛡 터주 안내 · 시연판 — 원래 답은 가렸어요" : message.label === "규칙 검사만 한 답" ? "🛡 AI 확인이 늦어 규칙 검사만 했어요 · 시연판" : "🛡 터주가 확인한 답 · 시연판";
     body.replaceChildren();
     let end = 0;
     for (const match of message.text.matchAll(/\*\*([^\n*]+)\*\*/g)) {

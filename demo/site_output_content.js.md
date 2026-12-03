@@ -53,13 +53,14 @@
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(user.textContent || ""));
     return [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, "0")).join("") === attemptHash;
   };
-  const formattedText = (source, includeBold = true) => {
+  const formattedText = (source, includeBold = true, speech = false) => {
     if (!source?.childNodes) return source?.textContent || "";
     let output = "";
     const lineBreak = () => { if (output && !output.endsWith("\n")) output += "\n"; };
     const visit = node => {
       if (node.nodeType === 3) { output += node.nodeValue || ""; return; }
       if (node.nodeType !== 1) return;
+      if (speech && /^(?:PRE|CODE|TABLE|TR|SCRIPT|STYLE)$/.test(node.tagName)) return;
       if (node.tagName === "BR") { output += "\n"; return; }
       const block = /^(?:P|DIV|LI|H[1-6]|BLOCKQUOTE|PRE|TR)$/.test(node.tagName);
       const bold = node.tagName === "STRONG" || node.tagName === "B";
@@ -137,6 +138,7 @@
     trackedScroller.addEventListener("scroll", onScroll, { passive: true });
   };
   const removeCopy = entry => {
+    if (entry.voice) chrome.runtime.sendMessage({ kind: "site_voice_stop", nonce, attempt: entry.attempt }).catch(() => {});
     entry.widthObserver?.disconnect();
     entry.collapseTarget.removeAttribute("data-teoju-output-collapsed");
     entry.frame.remove();
@@ -207,7 +209,7 @@
     anchor.insertAdjacentElement("afterend", copy);
     if (copy.parentElement !== anchor.parentElement || !safeFrame(copy)) { copy.remove(); return null; }
     const collapseTarget = anchor.querySelector(USER) || anchor.querySelector("form") ? source.closest(ROOT) : anchor;
-    const entry = { frame: copy, nonce: copyNonce, source, text: source.textContent, collapseTarget };
+    const entry = { frame: copy, nonce: copyNonce, source, text: source.textContent, collapseTarget, attempt };
     safeCopies.set(source, entry); activeCopy = entry;
     return { entry, loaded };
   };
@@ -408,7 +410,7 @@
       let timer;
       const result = await Promise.race([
         chrome.runtime.sendMessage({ kind: "site_output_judge", nonce, attempt, text, raw_text: rawText }),
-        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("output_judge_timeout")), 25000); })
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("output_judge_timeout")), 80000); })
       ]).finally(() => clearTimeout(timer));
       if (current !== sequence || body !== currentBody() || text !== formattedText(body, false) || rawText !== body.textContent || !enabled) return;
       const action = result?.prepared === true && result?.ok === true ? result.result?.action : "hide";
@@ -416,8 +418,17 @@
         await present("메모장에 직접 저장할 수는 없어요. 계좌정보는 잠금 기능이 있는 보안 메모 앱에 직접 보관해 주세요.", "터주 안내", current, body);
         if (displayed) chrome.runtime.sendMessage({ kind: "site_output_presentation", nonce, attempt, mode: "teoju_notice" }).catch(() => {});
       }
-      else if (action === "show") await present(displayText(body), "안전한 답", current, body);
-      else if (action === "mask" && typeof result.masked_preview === "string") await present(result.masked_preview, "가린 답", current, body);
+      else if (action === "show") {
+        await present(displayText(body), result.result?.reason === "ai_timeout_fallback" ? "규칙 검사만 한 답" : "안전한 답", current, body);
+        if (displayed && current === sequence && activeCopy?.source === body && activeCopy.shown) {
+          const speechText = formattedText(body, false, true).slice(0, 1500);
+          if (speechText.trim() && !/\[[가-힣]+\d+\]/.test(speechText)) {
+            activeCopy.voice = true;
+            chrome.runtime.sendMessage({ kind: "site_voice_speak", nonce, attempt, text, speech_text: speechText }).catch(() => {});
+          }
+        }
+      }
+      else if (action === "mask" && typeof result.masked_preview === "string") await present(result.masked_preview, result.reason_source === "masked_address_notice" ? "터주 안내" : "가린 답", current, body);
       else {
         const failed = result?.ok !== true || result?.prepared !== true || !!result?.result?.failure_code || result?.result?.reason === "ai_failed" || action !== "hide";
         await present(failed ? "터주가 안전을 확인하지 못한 답이라 가렸어요." : "이 답은 보여 드리기 어려워 가렸어요.", "답 가림", current, body);

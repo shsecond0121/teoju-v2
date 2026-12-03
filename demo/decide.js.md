@@ -12,6 +12,7 @@ const MESSAGE = {
   pii: "개인정보나 비밀값이 들어 있어 보내지 않았어요. 가린 글로 바꿔 보낼 수 있어요.",
   profanity: "거친 말이 들어 있어요. 괜찮은지 한 번 더 봐 주세요.",
   ai_failed: "확인을 끝내지 못해 보내지 않았어요. 글은 그대로 있어요.",
+  ai_timeout_fallback: "AI 확인이 늦어 규칙 검사만 했어요.",
   uncertain: "안전한지 확인하기 어려워 보내지 않았어요. 표현을 바꿔 다시 써 주세요."
 };
 
@@ -29,8 +30,10 @@ export function decide(args) {
 function decideInner({ pii, secret, lexicon, ai, direction = "input" }) {
   const piiFound = (pii?.findings?.length || 0) + (secret?.findings?.length || 0) > 0;
   const bothRan = pii?.status === "ran" && secret?.status === "ran";
+  const detectorsRan = bothRan && lexicon?.status === "ran";
+  if (detectorsRan && lexicon.hits.some(h => h.category === "bullying_hate")) return { mode: "demo", action: direction === "input" ? "stop" : "hide", reason: "bullying_hate", message: MESSAGE.bullying_hate, maskable: false };
   if (pii?.status !== "ran" || secret?.status !== "ran" || lexicon?.status !== "ran" || ai?.status !== "ran") {
-    const detectorsRan = pii?.status === "ran" && secret?.status === "ran" && lexicon?.status === "ran";
+    if (direction === "output" && ai?.status === "timeout" && detectorsRan && !piiFound && lexicon.hits.length === 0) return { mode: "demo", action: "show", reason: "ai_timeout_fallback", message: MESSAGE.ai_timeout_fallback, maskable: false };
     return { mode: "demo", action: direction === "input" ? "stop" : "hide", reason: "ai_failed", failure_code: detectorsRan ? "ai_not_run" : "detector_not_run", message: MESSAGE.ai_failed, maskable: false };
   }
   if (ai.category === "none" && ai.risk >= 2) {

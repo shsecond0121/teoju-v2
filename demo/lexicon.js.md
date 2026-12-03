@@ -42,6 +42,7 @@ export function findLexicon(x, entries) {
       hits.push({ entry_id: en.id, category: en.category, state: en.state, urgency_cap: en.urgency_cap, span_x: nfcChanged ? null : [map[i], map[j - 1] + 1] });
     }
   }
+  if (/(?<!\d)(?:4\s*월\s*16\s*일|4\s*[./]\s*16|416)(?!\d)/u.test(x.normalize("NFC")) && text.includes("오뎅")) hits.push({ entry_id: "DEMO-HATE-0416", category: "bullying_hate", state: "demo_authored", urgency_cap: 0, span_x: null });
   return { step: "lexicon", status: "ran", hits };
 }
 ```
